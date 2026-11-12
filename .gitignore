@@ -7,6 +7,12 @@ __pycache__/
 .venv/
 .pytest_cache/
 
+# Frontend build output
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+app/web/
+
 # Environment
 .env
 .env.*

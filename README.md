@@ -17,6 +17,11 @@ image stays small and data updates do not need a rebuild.
 
 Stop with `docker compose down`.
 
+The image builds the Next.js dashboard in a Node stage and FastAPI serves the static export.
+
+Frontend development: run the API on port 8000, then `npm run dev` in `frontend/`. API calls are
+proxied to `http://127.0.0.1:8000` (set `API_TARGET` to change it).
+
 ## Tests
 
 ```bash
@@ -43,7 +48,7 @@ docker compose run --rm dashboard pytest -q
 | `GET /api/health` | container/service health |
 | `GET /api/datasets` | dataset catalogue and metadata |
 | `GET /api/datasets/{id}/analyze?param=&group=&window=&subgroup=` | summary, all charts, prediction, alerts |
-| `GET /` | dashboard |
+| `GET /` | dashboard (dark/light theme, presentation mode, full-screen charts, PNG/CSV export) |
 | `GET /docs` | generated OpenAPI UI |
 
 ## Layout
@@ -54,7 +59,7 @@ app/
   spc.py         X̄-R, I-MR, EWMA, CUSUM, p-chart, trend math
   model.py       logistic-regression risk model + driver explanation
   datasets.py    dataset registry and loaders
-  static/        dashboard (vanilla JS + vendored Chart.js)
+frontend/        Next.js + Tailwind + ECharts dashboard (static export, served by FastAPI)
 tests/           SPC unit tests + API smoke tests
 Datasets/        input data (mounted, not baked into the image)
 Documents/       synopsis, reports, PRD.md

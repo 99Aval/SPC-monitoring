@@ -9,3 +9,7 @@ __pycache__
 .venv
 .idea
 .vscode
+frontend/node_modules
+frontend/.next
+frontend/out
+app/web

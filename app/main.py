@@ -4,19 +4,25 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import os
+
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import datasets, model, spc
 
 BASE_DIR = Path(__file__).resolve().parent
+# Next.js static export: copied to app/web in the image, or built locally into frontend/out.
+WEB_DIR = Path(os.environ.get("WEB_DIR", BASE_DIR / "web"))
+if not WEB_DIR.exists():
+    WEB_DIR = BASE_DIR.parent / "frontend" / "out"
+
 app = FastAPI(
     title="SolarSPC-ML",
     description="Statistical process control and defect-risk prototype for solar PV manufacturing",
-    version="0.1.0",
+    version="0.2.0",
 )
-app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 
 def _clamp(value: float, low: float = 0.0, high: float = 100.0) -> float:
@@ -248,6 +254,14 @@ def analyze(
     }
 
 
-@app.get("/", include_in_schema=False)
-def dashboard() -> FileResponse:
-    return FileResponse(BASE_DIR / "static" / "index.html")
+# Mounted last so /api and /docs routes take precedence.
+if WEB_DIR.exists():
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
+else:
+
+    @app.get("/", include_in_schema=False)
+    def dashboard_missing() -> PlainTextResponse:
+        return PlainTextResponse(
+            "Dashboard build not found. Run `npm run build` in frontend/ or use docker compose.",
+            status_code=503,
+        )

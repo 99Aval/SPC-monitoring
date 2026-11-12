@@ -1,7 +1,7 @@
 services:
   dashboard:
     build: .
-    image: solarspc-ml:0.1.0
+    image: solarspc-ml:0.2.0
     container_name: solarspc-ml
     ports:
       - "8000:8000"

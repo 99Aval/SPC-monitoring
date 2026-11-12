@@ -1,0 +1,222 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { analyze, getDatasets, type AnalyzeQuery } from "@/lib/api";
+import type { Analysis, ChartKind, DatasetMeta, View } from "@/lib/types";
+import { int } from "@/lib/format";
+import { Topbar, WINDOWS } from "@/components/topbar";
+import { Hero } from "@/components/hero";
+import { AlertsPanel, RiskPanel } from "@/components/insights";
+import { Workbench } from "@/components/workbench";
+import { Method } from "@/components/method";
+import { ChartDialog } from "@/components/chart-dialog";
+import { cx } from "@/components/ui";
+
+function defaultQuery(meta: DatasetMeta): AnalyzeQuery {
+  return {
+    dataset: meta.id,
+    param: meta.default_param,
+    group: "",
+    window: meta.rows && meta.rows > 8000 ? 5000 : 2000,
+    subgroup: 5,
+  };
+}
+
+function queryFromUrl(list: DatasetMeta[]): AnalyzeQuery {
+  const fallback = list.find((d) => d.available) ?? list[0];
+  const url = new URLSearchParams(window.location.search);
+  const meta = list.find((d) => d.id === url.get("dataset") && d.available) ?? fallback;
+  const q = defaultQuery(meta);
+  const param = url.get("param");
+  if (param && meta.params.some((p) => p.key === param)) q.param = param;
+  const group = url.get("group");
+  if (group && meta.groups_values.includes(group)) q.group = group;
+  const win = Number(url.get("window"));
+  if (WINDOWS.some((w) => w.value === win)) q.window = win;
+  const sub = Number(url.get("subgroup"));
+  if (sub >= 2 && sub <= 10) q.subgroup = sub;
+  return q;
+}
+
+function syncUrl(q: AnalyzeQuery) {
+  const url = new URLSearchParams({
+    dataset: q.dataset,
+    param: q.param,
+    window: String(q.window),
+    subgroup: String(q.subgroup),
+  });
+  if (q.group) url.set("group", q.group);
+  window.history.replaceState(null, "", `?${url}`);
+}
+
+export default function Dashboard() {
+  const [datasets, setDatasets] = useState<DatasetMeta[] | null>(null);
+  const [query, setQuery] = useState<AnalyzeQuery | null>(null);
+  const [data, setData] = useState<Analysis | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [view, setView] = useState<View>("mean");
+  const [expanded, setExpanded] = useState<ChartKind | null>(null);
+  const [presenting, setPresenting] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const loadedOnce = useRef(false);
+
+  const loadDatasets = useCallback(() => {
+    const ctrl = new AbortController();
+    setError(null);
+    setLoading(true);
+    getDatasets(ctrl.signal)
+      .then((list) => {
+        setDatasets(list);
+        if (!list.some((d) => d.available)) {
+          setError("No dataset files were found. Check that the Datasets folder is mounted at DATA_DIR.");
+          setLoading(false);
+          return;
+        }
+        setQuery(queryFromUrl(list));
+      })
+      .catch((e: Error) => {
+        if (e.name === "AbortError") return;
+        setError(`The dataset list could not be loaded. ${e.message}`);
+        setLoading(false);
+      });
+    return () => ctrl.abort();
+  }, []);
+
+  useEffect(() => loadDatasets(), [loadDatasets]);
+
+  useEffect(() => {
+    if (!query) return;
+    syncUrl(query);
+    const ctrl = new AbortController();
+    setLoading(true);
+    setError(null);
+    analyze(query, ctrl.signal)
+      .then((result) => {
+        setData(result);
+        setUpdatedAt(new Date());
+        loadedOnce.current = true;
+      })
+      .catch((e: Error) => {
+        if (e.name === "AbortError") return;
+        setError(`Analysis failed. ${e.message}`);
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLoading(false);
+      });
+    return () => ctrl.abort();
+  }, [query, nonce]);
+
+  useEffect(() => {
+    const onFs = () => {
+      const on = Boolean(document.fullscreenElement);
+      setPresenting(on);
+      document.documentElement.classList.toggle("present", on);
+    };
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
+  const togglePresent = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+      return;
+    }
+    if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {
+        // Fullscreen refused (e.g. iframe): fall back to the larger type scale only.
+        setPresenting((on) => {
+          document.documentElement.classList.toggle("present", !on);
+          return !on;
+        });
+      });
+    }
+  }, []);
+
+  const onDataset = (id: string) => {
+    const meta = datasets?.find((d) => d.id === id);
+    if (meta) setQuery(defaultQuery(meta));
+  };
+
+  const meta = datasets?.find((d) => d.id === query?.dataset);
+  const status = loading
+    ? "Computing charts and model…"
+    : data && updatedAt
+      ? `${int(data.summary.rows)} records analysed at ${updatedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
+      : "";
+
+  return (
+    <>
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-md bg-surface px-3 py-2 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        Skip to dashboard
+      </a>
+      <Topbar
+        datasets={datasets}
+        query={query}
+        loading={loading}
+        status={status}
+        presenting={presenting}
+        onDataset={onDataset}
+        onChange={(patch) => setQuery((q) => (q ? { ...q, ...patch } : q))}
+        onRefresh={() => setNonce((n) => n + 1)}
+        onPresent={togglePresent}
+      />
+
+      <main id="main" className="mx-auto max-w-[1440px] px-5 pb-16 lg:px-10" aria-busy={loading}>
+        {error && (
+          <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-ooc/50 bg-ooc/10 px-5 py-4">
+            <p className="text-ink">{error}</p>
+            <button
+              type="button"
+              onClick={() => (query ? setNonce((n) => n + 1) : loadDatasets())}
+              className="h-9 rounded-md border border-line-strong bg-surface px-3 text-sm hover:border-ink-2"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
+        {!data && loading && <Skeleton />}
+
+        {data && (
+          <div className={cx("transition-opacity duration-200", loading && "opacity-60")}>
+            <Hero data={data} onExpand={setExpanded} />
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+              <RiskPanel p={data.prediction} />
+              <AlertsPanel alerts={data.alerts} data={data} />
+            </div>
+            <Workbench data={data} view={view} onView={setView} onExpand={setExpanded} />
+            <Method meta={meta} />
+          </div>
+        )}
+
+        <footer className="mt-16 flex flex-wrap items-start justify-between gap-6 border-t border-line pt-6 text-sm text-muted">
+          <p className="max-w-[80ch]">
+            Academic prototype by Team Nova, RVCE. Control limits follow standard X̄-R, I-MR, EWMA, CUSUM and p-chart formulas.
+            Predictions are advisory and have not been validated against EMMVEE production data.
+          </p>
+          <a href="/docs" className="text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink">
+            API reference
+          </a>
+        </footer>
+      </main>
+
+      <ChartDialog kind={expanded} data={data} onClose={() => setExpanded(null)} />
+    </>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div className="pt-10" aria-hidden>
+      <div className="h-4 w-72 rounded bg-surface-2" />
+      <div className="mt-4 h-12 w-[min(36rem,90%)] rounded bg-surface-2" />
+      <div className="mt-4 h-5 w-[min(44rem,95%)] rounded bg-surface-2" />
+      <div className="cell-grid mt-10 h-[520px] rounded-xl border border-line bg-surface opacity-60" />
+    </div>
+  );
+}
