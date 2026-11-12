@@ -1,0 +1,253 @@
+"""SolarSPC-ML prototype API and dashboard host."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import datasets, model, spc
+
+BASE_DIR = Path(__file__).resolve().parent
+app = FastAPI(
+    title="SolarSPC-ML",
+    description="Statistical process control and defect-risk prototype for solar PV manufacturing",
+    version="0.1.0",
+)
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+
+
+def _clamp(value: float, low: float = 0.0, high: float = 100.0) -> float:
+    return max(low, min(high, value))
+
+
+def _health_label(score: float) -> str:
+    if score >= 85:
+        return "Excellent"
+    if score >= 70:
+        return "Stable"
+    if score >= 50:
+        return "Watch"
+    return "Critical"
+
+
+def _pchart_labels(df, cfg: dict, bin_size: int) -> list[str]:
+    labels = []
+    time_column = cfg["time"]
+    for start in range(0, len(df), bin_size):
+        if time_column:
+            stamp = df[time_column].iloc[start]
+            labels.append(stamp.strftime("%d %b %H:%M") if hasattr(stamp, "strftime") else str(stamp))
+        else:
+            labels.append(f"{start + 1}–{min(start + bin_size, len(df))}")
+    return labels
+
+
+def _severity_rank(alert: dict) -> int:
+    return {"high": 0, "medium": 1, "low": 2, "ok": 3}[alert["severity"]]
+
+
+@app.get("/api/health")
+def health() -> dict:
+    return {"status": "ok", "service": "solarspc-ml"}
+
+
+@app.get("/api/datasets")
+def list_datasets() -> list[dict]:
+    return [datasets.dataset_meta(cfg) for cfg in datasets.DATASETS.values()]
+
+
+@app.get("/api/datasets/{dataset_id}/analyze")
+def analyze(
+    dataset_id: str,
+    param: str | None = Query(default=None),
+    group: str | None = Query(default=None),
+    window: int = Query(default=2000, ge=100, le=20000),
+    subgroup: int = Query(default=5, ge=2, le=10),
+) -> dict:
+    if dataset_id not in datasets.DATASETS:
+        raise HTTPException(status_code=404, detail="unknown dataset")
+
+    cfg = datasets.DATASETS[dataset_id]
+    meta = datasets.dataset_meta(cfg)
+    if not meta["available"]:
+        raise HTTPException(status_code=503, detail=f"dataset file missing: {meta['source']}")
+
+    available_params = [p["key"] for p in cfg["params"]]
+    param = param or cfg["default_param"]
+    if param not in available_params:
+        raise HTTPException(status_code=400, detail=f"param must be one of {available_params}")
+
+    try:
+        df = datasets.filter_frame(dataset_id, group, window)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    outcome_column = cfg["outcome"]["column"]
+    working = df.dropna(subset=[param, outcome_column]).reset_index(drop=True)
+    if len(working) < 30:
+        raise HTTPException(status_code=422, detail="not enough complete rows in this window")
+
+    values = [float(v) for v in working[param].tolist()]
+    outcomes = model._binary(working[outcome_column]).tolist()
+    bin_size = cfg["bin_size"]
+
+    try:
+        charts = {
+            **spc.xbar_r(values, subgroup),
+            **spc.individuals(values),
+            "ewma": spc.ewma(values),
+            "cusum": spc.cusum(values),
+            "pchart": spc.p_chart(
+                outcomes, bin_size=bin_size, labels=_pchart_labels(working, cfg, bin_size)
+            ),
+            "trend": spc.trend_forecast(values),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    prediction = model.predict_risk(working, cfg)
+
+    defects = int(sum(outcomes))
+    defect_rate = defects / len(outcomes)
+
+    ooc = 0
+    total = 0
+    for key in ("xbar", "r", "individuals", "moving_range", "ewma", "cusum", "pchart"):
+        points = charts[key]["points"]
+        ooc += sum(1 for p in points if p["ooc"])
+        total += len(points)
+    ooc_share = ooc / total if total else 0.0
+
+    health_score = 100 * (1 - defect_rate * 0.8) * (1 - ooc_share * 0.5)
+    if charts["ewma"]["points"][-1]["ooc"]:
+        health_score -= 10
+    if charts["cusum"]["points"][-1]["ooc"]:
+        health_score -= 10
+    health_score = _clamp(health_score)
+
+    alerts: list[dict] = []
+    ewma_last = charts["ewma"]["points"][-1]
+    if ewma_last["ooc"]:
+        alerts.append(
+            {
+                "severity": "high",
+                "title": "EWMA out of control",
+                "detail": f"{param} smoothed value {ewma_last['value']} is outside "
+                f"[{ewma_last['lcl']}, {ewma_last['ucl']}].",
+            }
+        )
+    cusum_last = charts["cusum"]["points"][-1]
+    if cusum_last["ooc"]:
+        alerts.append(
+            {
+                "severity": "high",
+                "title": "CUSUM drift signal",
+                "detail": f"Cumulative deviation reached C+={cusum_last['cplus']} / "
+                f"C-={cusum_last['cminus']} (limit {charts['cusum']['h']}).",
+            }
+        )
+    p_last = charts["pchart"]["points"][-1]
+    if p_last["ooc"]:
+        alerts.append(
+            {
+                "severity": "medium",
+                "title": f"{cfg['outcome']['label'].capitalize()} proportion out of control",
+                "detail": f"Last bin {p_last['defects']}/{p_last['n']} = {p_last['p'] * 100:.1f}% "
+                f"against UCL {p_last['ucl'] * 100:.1f}%.",
+            }
+        )
+    recent = charts["xbar"]["points"][-10:]
+    recent_ooc = sum(1 for p in recent if p["ooc"])
+    if recent_ooc:
+        alerts.append(
+            {
+                "severity": "medium",
+                "title": "Subgroup means outside limits",
+                "detail": f"{recent_ooc} of the last {len(recent)} subgroup means are out of control.",
+            }
+        )
+    if prediction.get("available"):
+        level = prediction["level"]
+        detail = (
+            f"Model risk {prediction['risk_pct']}% against a "
+            f"{prediction['base_rate'] * 100:.1f}% baseline."
+        )
+        if level == "High":
+            alerts.append(
+                {"severity": "high", "title": f"High predicted {prediction['outcome']} risk", "detail": detail}
+            )
+        elif level == "Elevated":
+            alerts.append(
+                {"severity": "medium", "title": f"Elevated predicted {prediction['outcome']} risk", "detail": detail}
+            )
+    slope_pct = charts["trend"]["slope_pct"]
+    if abs(slope_pct) >= 0.05:
+        direction = "upward" if slope_pct > 0 else "downward"
+        alerts.append(
+            {
+                "severity": "low",
+                "title": f"{direction.capitalize()} trend on {param}",
+                "detail": f"Fitted slope {slope_pct:+.3f}% of the mean per record.",
+            }
+        )
+    if not alerts:
+        alerts.append(
+            {
+                "severity": "ok",
+                "title": "Within control limits",
+                "detail": "All monitored statistics are inside their control limits.",
+            }
+        )
+    alerts.sort(key=_severity_rank)
+
+    param_meta = next(p for p in cfg["params"] if p["key"] == param)
+    unit = param_meta["unit"]
+    summary = {
+        "rows": int(len(working)),
+        "rows_available": int(meta["rows"] or 0),
+        "param": {**param_meta, "mean": round(sum(values) / len(values), 4),
+                  "std": round(spc._std(values), 4),
+                  "min": round(min(values), 4), "max": round(max(values), 4),
+                  "latest": round(values[-1], 4)},
+        "outcome": cfg["outcome"]["label"],
+        "defects": defects,
+        "defect_rate": round(defect_rate, 4),
+        "control_share": round(1 - ooc_share, 4),
+        "health": round(health_score, 1),
+        "health_label": _health_label(health_score),
+        "unit": unit,
+        "time_start": str(working[cfg["time"]].iloc[0]) if cfg["time"] else None,
+        "time_end": str(working[cfg["time"]].iloc[-1]) if cfg["time"] else None,
+        "group": group or "All",
+    }
+
+    return {
+        "dataset": {
+            "id": cfg["id"],
+            "name": cfg["name"],
+            "subtitle": cfg["subtitle"],
+            "outcome_label": cfg["outcome"]["label"],
+            "source": cfg["source"],
+        },
+        "filter": {
+            "param": param,
+            "param_label": param_meta["label"],
+            "unit": unit,
+            "group": group or "All",
+            "window": window,
+            "subgroup": subgroup,
+            "bin_size": bin_size,
+        },
+        "summary": summary,
+        "charts": charts,
+        "prediction": prediction,
+        "alerts": alerts,
+    }
+
+
+@app.get("/", include_in_schema=False)
+def dashboard() -> FileResponse:
+    return FileResponse(BASE_DIR / "static" / "index.html")

@@ -1,0 +1,12 @@
+services:
+  dashboard:
+    build: .
+    image: solarspc-ml:0.1.0
+    container_name: solarspc-ml
+    ports:
+      - "8000:8000"
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - ./Datasets:/data:ro
+    restart: unless-stopped

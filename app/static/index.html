@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SolarSPC-ML · SPC &amp; defect risk</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232dd4bf'/%3E%3Cpath d='M7 21l5-7 4 4 4-6 5 3' fill='none' stroke='%23052f2b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="currentColor" />
+        <path d="M7 21l5-7 4 4 4-6 5 3" fill="none" stroke="#052f2b" stroke-width="2.4"
+              stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <div class="brand-text">
+        <span class="brand-name">SolarSPC-ML</span>
+        <span class="brand-sub">Process control · solar PV manufacturing</span>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <span class="proto-tag">Prototype</span>
+      <label class="sr-only" for="dataset">Dataset</label>
+      <select id="dataset" class="dataset-select" aria-label="Dataset"></select>
+    </div>
+  </header>
+
+  <main>
+    <section class="filterbar" aria-label="Analysis options">
+      <div class="control">
+        <label for="param">Parameter</label>
+        <select id="param"></select>
+      </div>
+      <div class="control" id="group-control" hidden>
+        <label for="group">Group</label>
+        <select id="group"></select>
+      </div>
+      <div class="control">
+        <label for="window">Window</label>
+        <select id="window">
+          <option value="600">Last 600 rows</option>
+          <option value="1200">Last 1,200 rows</option>
+          <option value="2000" selected>Last 2,000 rows</option>
+          <option value="5000">Last 5,000 rows</option>
+          <option value="20000">All rows</option>
+        </select>
+      </div>
+      <div class="control">
+        <label for="subgroup">X̄-R subgroup</label>
+        <select id="subgroup">
+          <option>2</option><option>3</option><option>4</option>
+          <option selected>5</option><option>6</option><option>7</option>
+          <option>8</option><option>9</option><option>10</option>
+        </select>
+      </div>
+      <button id="refresh" class="btn-ghost" type="button">Refresh</button>
+      <span id="status" class="status" role="status" aria-live="polite"></span>
+    </section>
+
+    <div id="progress" class="progress" hidden><span></span></div>
+    <div id="error" class="error" hidden role="alert"></div>
+
+    <section class="signal-rail" id="overview" aria-label="Process overview"></section>
+
+    <section class="insights">
+      <article class="panel panel-prediction" id="prediction" aria-label="Risk prediction"></article>
+      <article class="panel" id="alerts" aria-label="Alerts"></article>
+    </section>
+
+    <section class="charts-section" aria-label="Control charts">
+      <div class="section-head">
+        <div>
+          <h2>Control charts</h2>
+          <p id="chart-context" class="section-context"></p>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Chart groups">
+          <button class="tab is-active" role="tab" type="button" data-view="mean" aria-selected="true">Mean &amp; drift</button>
+          <button class="tab" role="tab" type="button" data-view="variation" aria-selected="false">Variation &amp; quality</button>
+          <button class="tab" role="tab" type="button" data-view="forecast" aria-selected="false">Forecast</button>
+        </div>
+      </div>
+
+      <div class="charts" id="charts">
+        <article class="chart-card" data-view="mean">
+          <header><h3>Individuals (I)</h3><span class="tag" id="tag-ind"></span></header>
+          <div class="canvas"><canvas id="chart-ind"></canvas></div>
+        </article>
+        <article class="chart-card" data-view="mean">
+          <header><h3>Subgroup means (X̄)</h3><span class="tag" id="tag-xbar"></span></header>
+          <div class="canvas"><canvas id="chart-xbar"></canvas></div>
+        </article>
+        <article class="chart-card" data-view="mean">
+          <header><h3>EWMA</h3><span class="tag" id="tag-ewma"></span></header>
+          <div class="canvas"><canvas id="chart-ewma"></canvas></div>
+        </article>
+        <article class="chart-card" data-view="mean">
+          <header><h3>CUSUM</h3><span class="tag" id="tag-cusum"></span></header>
+          <div class="canvas"><canvas id="chart-cusum"></canvas></div>
+        </article>
+
+        <article class="chart-card" data-view="variation">
+          <header><h3>Moving range (MR)</h3><span class="tag" id="tag-mr"></span></header>
+          <div class="canvas"><canvas id="chart-mr"></canvas></div>
+        </article>
+        <article class="chart-card" data-view="variation">
+          <header><h3>Subgroup range (R)</h3><span class="tag" id="tag-r"></span></header>
+          <div class="canvas"><canvas id="chart-r"></canvas></div>
+        </article>
+        <article class="chart-card" data-view="variation">
+          <header><h3>Defective proportion (p)</h3><span class="tag" id="tag-p"></span></header>
+          <div class="canvas"><canvas id="chart-p"></canvas></div>
+        </article>
+
+        <article class="chart-card chart-card-wide" data-view="forecast">
+          <header><h3>Trend and 20-record forecast</h3><span class="tag" id="tag-trend"></span></header>
+          <div class="canvas"><canvas id="chart-trend"></canvas></div>
+        </article>
+      </div>
+    </section>
+
+    <footer class="page-foot">
+      <p id="footnote">
+        Prototype for academic use. Control limits follow standard X̄-R, I-MR, EWMA, CUSUM and
+        p-chart formulas. Predictions are advisory and not validated against EMMVEE production data.
+      </p>
+      <p id="source" class="foot-source"></p>
+    </footer>
+  </main>
+
+  <script src="/static/vendor/chart.umd.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
