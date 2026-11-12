@@ -94,3 +94,13 @@ def test_trend_forecast_perfect_line():
 def test_invalid_subgroup_rejected():
     with pytest.raises(ValueError):
         spc.xbar_r([1, 2, 3], subgroup=11)
+
+
+def test_autocorrelated_signal_uses_overall_sigma():
+    import math
+    from app import spc
+    values = [math.sin(i / 200) for i in range(2000)]  # smooth drift, tiny moving ranges
+    chart = spc.individuals(values)["individuals"]
+    assert chart["sigma_method"] == "overall"
+    ooc = sum(p["ooc"] for p in chart["points"])
+    assert ooc < len(values) * 0.05

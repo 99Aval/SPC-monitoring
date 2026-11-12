@@ -52,6 +52,20 @@ def _r(value: float, places: int = 4) -> float:
     return round(float(value), places)
 
 
+AUTOCORR_LIMIT = 0.8  # above this, short-term sigma (MR, R) badly underestimates spread
+
+
+def lag1_autocorr(values: list[float]) -> float:
+    n = len(values)
+    if n < 3:
+        return 0.0
+    mu = _mean(values)
+    den = sum((v - mu) ** 2 for v in values)
+    if den == 0:
+        return 0.0
+    return sum((values[i] - mu) * (values[i - 1] - mu) for i in range(1, n)) / den
+
+
 def xbar_r(values: list[float], subgroup: int = 5) -> dict:
     """X-bar and R charts for consecutive rational subgroups."""
     if subgroup not in XBAR_R_CONSTANTS:
@@ -67,8 +81,16 @@ def xbar_r(values: list[float], subgroup: int = 5) -> dict:
     r_center = _mean(ranges)
     a2, d3, d4 = XBAR_R_CONSTANTS[subgroup]
 
-    xbar_ucl = xbar_center + a2 * r_center
-    xbar_lcl = xbar_center - a2 * r_center
+    rho = lag1_autocorr(values)
+    if rho > AUTOCORR_LIMIT:
+        # Within-subgroup range is ~0 on smooth, autocorrelated data; use overall sigma.
+        half = 3 * _std(values) / math.sqrt(subgroup)
+        sigma_method = "overall"
+    else:
+        half = a2 * r_center
+        sigma_method = "range"
+    xbar_ucl = xbar_center + half
+    xbar_lcl = xbar_center - half
     r_ucl = d4 * r_center
     r_lcl = d3 * r_center
 
@@ -88,6 +110,8 @@ def xbar_r(values: list[float], subgroup: int = 5) -> dict:
             "ucl": _r(xbar_ucl),
             "lcl": _r(xbar_lcl),
             "subgroup": subgroup,
+            "sigma_method": sigma_method,
+            "autocorr": _r(rho),
         },
         "r": {
             "points": r_points,
@@ -133,7 +157,14 @@ def individuals(values: list[float]) -> dict:
 
     moving_ranges = [abs(values[i] - values[i - 1]) for i in range(1, len(values))]
     mr_center = _mean(moving_ranges)
-    sigma = mr_center / D2_FOR_MR if mr_center else 0.0
+    rho = lag1_autocorr(values)
+    if rho > AUTOCORR_LIMIT:
+        # MR-based sigma collapses on smooth drifting signals; use overall sigma instead.
+        sigma = _std(values)
+        sigma_method = "overall"
+    else:
+        sigma = mr_center / D2_FOR_MR if mr_center else 0.0
+        sigma_method = "moving_range"
     center = _mean(values)
     i_ucl, i_lcl = center + 3 * sigma, center - 3 * sigma
     mr_ucl = 3.267 * mr_center
@@ -153,6 +184,8 @@ def individuals(values: list[float]) -> dict:
             "center": _r(center),
             "ucl": _r(i_ucl),
             "lcl": _r(i_lcl),
+            "sigma_method": sigma_method,
+            "autocorr": _r(rho),
         },
         "moving_range": {
             "points": mr_points,
