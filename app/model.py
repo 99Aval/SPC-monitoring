@@ -128,7 +128,6 @@ def predict_risk(df: pd.DataFrame, cfg: dict) -> dict:
         )
 
     hint = next((text for key, text in HINTS.items() if key.lower() in features[order[0]].lower()), None)
-    driver = features[order[0]]
     if level == "High":
         action = "hold the batch for inspection and review the top drivers before release"
     elif level == "Elevated":
@@ -136,10 +135,7 @@ def predict_risk(df: pd.DataFrame, cfg: dict) -> dict:
     else:
         action = "continue normal monitoring"
 
-    recommendation = (
-        f"{label.capitalize()} risk is {level.lower()} ({risk * 100:.1f}% vs {base_rate * 100:.1f}% baseline). "
-        f"{action.capitalize()}. Strongest signal: {driver} ({drivers[0]['direction']} risk)."
-    )
+    recommendation = f"{action.capitalize()}."
     if hint:
         recommendation += f" Check {hint}."
 

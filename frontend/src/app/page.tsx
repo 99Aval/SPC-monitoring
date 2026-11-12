@@ -5,7 +5,7 @@ import { analyze, getDatasets, type AnalyzeQuery } from "@/lib/api";
 import type { Analysis, ChartKind, DatasetMeta, View } from "@/lib/types";
 import { int } from "@/lib/format";
 import { Topbar, WINDOWS } from "@/components/topbar";
-import { Hero } from "@/components/hero";
+import { MainChart, Overview } from "@/components/hero";
 import { AlertsPanel, RiskPanel } from "@/components/insights";
 import { Workbench } from "@/components/workbench";
 import { Method } from "@/components/method";
@@ -56,7 +56,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
-  const [view, setView] = useState<View>("mean");
+  const [view, setView] = useState<View>("all");
   const [expanded, setExpanded] = useState<ChartKind | null>(null);
   const [presenting, setPresenting] = useState(false);
   const [nonce, setNonce] = useState(0);
@@ -145,6 +145,7 @@ export default function Dashboard() {
     : data && updatedAt
       ? `${int(data.summary.rows)} records analysed at ${updatedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
       : "";
+  const updated = updatedAt?.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) ?? "";
 
   return (
     <>
@@ -159,6 +160,7 @@ export default function Dashboard() {
         query={query}
         loading={loading}
         status={status}
+        updated={updated}
         presenting={presenting}
         onDataset={onDataset}
         onChange={(patch) => setQuery((q) => (q ? { ...q, ...patch } : q))}
@@ -166,14 +168,14 @@ export default function Dashboard() {
         onPresent={togglePresent}
       />
 
-      <main id="main" className="mx-auto max-w-[1440px] px-5 pb-16 lg:px-10" aria-busy={loading}>
+      <main id="main" className="mx-auto max-w-[1600px] px-5 pb-16 lg:px-8" aria-busy={loading}>
         {error && (
-          <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-ooc/50 bg-ooc/10 px-5 py-4">
+          <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-ooc/50 bg-ooc/10 px-5 py-4">
             <p className="text-ink">{error}</p>
             <button
               type="button"
               onClick={() => (query ? setNonce((n) => n + 1) : loadDatasets())}
-              className="h-9 rounded-md border border-line-strong bg-surface px-3 text-sm hover:border-ink-2"
+              className="h-8 rounded-full border border-line-strong bg-surface px-3 text-[13px] hover:border-ink-2"
             >
               Try again
             </button>
@@ -184,20 +186,23 @@ export default function Dashboard() {
 
         {data && (
           <div className={cx("transition-opacity duration-200", loading && "opacity-60")}>
-            <Hero data={data} onExpand={setExpanded} />
-            <div className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+            <Overview data={data} />
+            <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+              <div className="flex min-w-0 flex-col gap-4">
+                <AlertsPanel alerts={data.alerts} />
+                <MainChart data={data} onExpand={setExpanded} />
+              </div>
               <RiskPanel p={data.prediction} />
-              <AlertsPanel alerts={data.alerts} data={data} />
             </div>
             <Workbench data={data} view={view} onView={setView} onExpand={setExpanded} />
             <Method meta={meta} />
           </div>
         )}
 
-        <footer className="mt-16 flex flex-wrap items-start justify-between gap-6 border-t border-line pt-6 text-sm text-muted">
+        <footer className="mt-10 flex flex-wrap items-start justify-between gap-6 border-t border-line pt-5 text-xs text-muted">
           <p className="max-w-[80ch]">
-            Academic prototype by Team Nova, RVCE. Control limits follow standard X̄-R, I-MR, EWMA, CUSUM and p-chart formulas.
-            Predictions are advisory and have not been validated against EMMVEE production data.
+            Academic prototype by Team Nova, RVCE. Predictions are advisory and have not been validated against EMMVEE
+            production data.
           </p>
           <a href="/docs" className="text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink">
             API reference
@@ -212,11 +217,22 @@ export default function Dashboard() {
 
 function Skeleton() {
   return (
-    <div className="pt-10" aria-hidden>
-      <div className="h-4 w-72 rounded bg-surface-2" />
-      <div className="mt-4 h-12 w-[min(36rem,90%)] rounded bg-surface-2" />
-      <div className="mt-4 h-5 w-[min(44rem,95%)] rounded bg-surface-2" />
-      <div className="cell-grid mt-10 h-[520px] rounded-xl border border-line bg-surface opacity-60" />
+    <div className="pt-8" aria-hidden>
+      <div className="h-3 w-56 rounded bg-surface-2" />
+      <div className="mt-3 h-7 w-64 rounded bg-surface-2" />
+      <div className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-3 lg:grid-cols-5">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div key={i} className="h-24 bg-surface px-5 py-4">
+            <div className="h-3 w-20 rounded bg-surface-2" />
+            <div className="mt-3 h-6 w-16 rounded bg-surface-2" />
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div className="h-64 rounded-2xl border border-line bg-surface" />
+        <div className="h-64 rounded-2xl border border-line bg-surface" />
+      </div>
+      <div className="mt-5 h-[420px] rounded-2xl border border-line bg-surface" />
     </div>
   );
 }

@@ -25,6 +25,23 @@ def test_xbar_r_flags_out_of_control_group():
     assert result["xbar"]["points"][0]["ooc"] is False
 
 
+def test_s_chart_known_values():
+    result = spc.s_chart([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], subgroup=5)
+    s = math.sqrt(2.5)
+    assert [p["value"] for p in result["points"]] == [round(s, 4), round(s, 4)]
+    assert result["center"] == round(s, 4)
+    assert result["lcl"] == 0.0
+    assert math.isclose(result["ucl"], 2.089 * s, abs_tol=1e-3)
+
+
+def test_s_chart_flags_wider_subgroup():
+    baseline = [9.9, 10, 10.1, 10, 10]
+    wide = [5, 10, 15, 10, 10]
+    result = spc.s_chart(baseline * 4 + wide, subgroup=5)
+    assert result["points"][-1]["ooc"] is True
+    assert result["points"][0]["ooc"] is False
+
+
 def test_individuals_limits():
     result = spc.individuals([1.0, 2.0, 3.0])
     chart = result["individuals"]

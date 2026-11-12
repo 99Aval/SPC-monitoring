@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import { buildChart, CHARTS, limitFacts } from "@/lib/charts";
-import { cap, dateRange, int, num, pct, unitSuffix } from "@/lib/format";
+import { buildChart, CHARTS, limitFacts, oocCount } from "@/lib/charts";
+import { dateRange, int, num, pct, unitSuffix } from "@/lib/format";
 import type { Analysis, ChartKind, Severity } from "@/lib/types";
 import { EChart } from "./echart";
 import { Expand, ImageIcon, Table } from "./icons";
@@ -10,18 +10,11 @@ import { OocBadge, useExports } from "./chart-card";
 import { useTheme } from "./theme";
 import { cx, Facts, IconButton } from "./ui";
 
-const VERDICT: Record<Severity, (label: string) => string> = {
-  high: (l) => `${l} is out of control.`,
-  medium: (l) => `${l} needs attention.`,
-  low: (l) => `${l} is in control, but drifting.`,
-  ok: (l) => `${l} is in control.`,
-};
-
-const VERDICT_COLOR: Record<Severity, string> = {
-  high: "text-ooc",
-  medium: "text-warn",
-  low: "text-ink",
-  ok: "text-ink",
+const STATUS: Record<Severity, { label: string; cls: string }> = {
+  high: { label: "Out of control", cls: "border-ooc/40 bg-ooc/10 text-ooc" },
+  medium: { label: "Needs attention", cls: "border-warn/40 bg-warn/10 text-warn" },
+  low: { label: "Drifting", cls: "border-line bg-surface-2 text-ink-2" },
+  ok: { label: "No active signals", cls: "border-ok/30 bg-ok/10 text-ok" },
 };
 
 export function healthTone(score: number) {
@@ -31,108 +24,172 @@ export function healthTone(score: number) {
   return { text: "text-ooc", bg: "bg-ooc" };
 }
 
-const BANDS = [
-  { from: 0, to: 50, label: "Critical" },
-  { from: 50, to: 70, label: "Watch" },
-  { from: 70, to: 85, label: "Stable" },
-  { from: 85, to: 100, label: "Excellent" },
-];
-
-function HealthGauge({ score, label }: { score: number; label: string }) {
+function HealthMeter({ score }: { score: number }) {
   const tone = healthTone(score);
   return (
-    <div className="flex flex-col">
-      <span className="text-sm text-muted">Process health</span>
-      <div className="mt-1 flex items-baseline gap-2">
-        <span className={cx("text-[4.5rem] leading-none font-semibold font-stretch-[72%] tabular-nums", tone.text)}>
-          {num(score, 1)}
-        </span>
-        <span className="text-lg text-muted">/ 100</span>
-      </div>
-      <div className="mt-4" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={score} aria-label={`Process health ${label}`}>
-        <div className="relative flex h-2 gap-0.5">
-          {BANDS.map((b) => {
-            const active = score >= b.from && (score < b.to || (b.to === 100 && score <= 100));
-            return (
-              <span
-                key={b.label}
-                style={{ flexGrow: b.to - b.from }}
-                className={cx("h-full rounded-[2px]", active ? tone.bg : "bg-line")}
-              />
-            );
-          })}
-          <span
-            className="absolute -top-1.5 h-5 w-[3px] -translate-x-1/2 rounded-full bg-ink shadow-[0_0_0_2px_var(--bg)]"
-            style={{ left: `${Math.max(0, Math.min(100, score))}%` }}
-          />
-        </div>
-        <div className="mt-2 flex text-xs text-muted">
-          {BANDS.map((b) => (
-            <span key={b.label} style={{ flexGrow: b.to - b.from, flexBasis: 0 }} className={cx(b.label === label && "font-medium text-ink")}>
-              {b.label}
-            </span>
-          ))}
-        </div>
-      </div>
+    <div
+      className="relative mt-3 h-1.5"
+      role="meter"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={score}
+      aria-label="Process health, target 85"
+      title={`Process health ${num(score, 1)} of 100. Target 85.`}
+    >
+      <div className="absolute inset-0 rounded-full bg-surface-2" />
+      <div className={cx("absolute inset-y-0 left-0 rounded-full", tone.bg)} style={{ width: `${Math.max(0, Math.min(100, score))}%` }} />
+      <span className="absolute -top-0.5 h-2.5 w-px bg-ink" style={{ left: "85%" }} />
     </div>
   );
 }
 
-export function Hero({ data, onExpand }: { data: Analysis; onExpand: (k: ChartKind) => void }) {
-  const { palette } = useTheme();
+const OOC_CHARTS: Exclude<ChartKind, "trend">[] = [
+  "individuals",
+  "moving_range",
+  "xbar",
+  "r",
+  "s",
+  "ewma",
+  "cusum",
+  "pchart",
+];
+
+export function Overview({ data }: { data: Analysis }) {
   const s = data.summary;
   const pr = data.prediction;
   const worst = data.alerts[0]?.severity ?? "ok";
+  const status = STATUS[worst];
+  const u = unitSuffix(s.unit);
+  const range = dateRange(s.time_start, s.time_end);
+  const active = data.alerts.filter((a) => a.severity !== "ok").length;
+
+  const ooc = OOC_CHARTS.reduce(
+    (acc, kind) => {
+      const c = oocCount(kind, data);
+      return c ? { count: acc.count + c.ooc, total: acc.total + c.total } : acc;
+    },
+    { count: 0, total: 0 },
+  );
+
+  const riskRatio = pr.available && pr.risk !== undefined && pr.base_rate ? pr.risk / pr.base_rate : null;
+
+  const tiles: { label: string; value: string; suffix?: string; sub: string; tone?: string; meter?: boolean; title: string }[] = [
+    {
+      label: "Process health",
+      value: num(s.health, 1),
+      suffix: "/100",
+      sub: `${s.health_label} · target 85`,
+      tone: healthTone(s.health).text,
+      meter: true,
+      title: "100 × (1 − 0.8 × defect rate) × (1 − 0.5 × share outside limits), less 10 points per live EWMA or CUSUM signal.",
+    },
+    {
+      label: "Outside limits",
+      value: pct(ooc.count / Math.max(1, ooc.total), 1),
+      sub: `${int(ooc.count)} of ${int(ooc.total)} points`,
+      title: "Share of points outside control limits across the eight control charts in this window.",
+    },
+    {
+      label: "Latest value",
+      value: num(s.param.latest, 2),
+      suffix: u,
+      sub: `mean ${num(s.param.mean, 2)}${u}`,
+      title: "Most recent record of the monitored parameter, against the window mean.",
+    },
+    {
+      label: `${s.outcome} rate`,
+      value: pct(s.defect_rate, 2),
+      sub: `${int(s.defects)} of ${int(s.rows)} records`,
+      title: "Observed outcome rate in the selected window.",
+    },
+    pr.available
+      ? {
+          label: "Predicted risk",
+          value: `${num(pr.risk_pct, 1)}%`,
+          sub: `${pr.level ?? "Low"} · ${num(riskRatio ?? 1, 2)}× baseline`,
+          tone: pr.level === "High" ? "text-ooc" : pr.level === "Elevated" ? "text-warn" : undefined,
+          title: "Mean predicted outcome probability over the latest 30 records, against the window baseline.",
+        }
+      : {
+          label: "Predicted risk",
+          value: "–",
+          sub: "model unavailable",
+          title: "The risk model could not be fitted on this window.",
+        },
+  ];
+
+  return (
+    <section aria-labelledby="overview-title" className="pt-8">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <p
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted tabular-nums"
+            title={range ? `Data window: ${range}` : undefined}
+          >
+            <span>{s.param.label}{u}</span>
+            <span aria-hidden>·</span>
+            <span>{int(s.rows)} records</span>
+            <span aria-hidden>·</span>
+            <span>{s.group !== "All" ? `tool ${s.group}` : "all tools"}</span>
+          </p>
+          <h1 id="overview-title" className="mt-1 text-2xl font-semibold tracking-tight">
+            {data.dataset.name}
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          {active > 0 && <span className="text-xs text-muted tabular-nums">{active} active signals</span>}
+          <span className={cx("inline-flex h-8 items-center gap-2 rounded-full border px-3 text-[13px] font-medium", status.cls)}>
+            <span className="size-1.5 rounded-full bg-current" aria-hidden />
+            {status.label}
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line shadow-card lg:grid-cols-5">
+        {tiles.map((t, i) => (
+          <div key={t.label} className={cx("bg-surface px-5 py-4", i === 0 && "col-span-2 lg:col-span-1")} title={t.title}>
+            <div className="text-xs text-muted">{t.label}</div>
+            <div className="mt-1.5 flex items-baseline gap-1">
+              <span className={cx("text-[28px] font-semibold leading-none tracking-[-0.03em] tabular-nums", t.tone ?? "text-ink")}>
+                {t.value}
+              </span>
+              {t.suffix && <span className={cx("text-xs", t.tone ?? "text-muted")}>{t.suffix}</span>}
+            </div>
+            <div className="mt-1 truncate text-xs text-muted tabular-nums">{t.sub}</div>
+            {t.meter && <HealthMeter score={s.health} />}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function MainChart({ data, onExpand }: { data: Analysis; onExpand: (k: ChartKind) => void }) {
+  const { palette } = useTheme();
   const kind: ChartKind = "individuals";
+  const s = data.summary;
+  const u = unitSuffix(s.unit);
   const { chart, png, csv } = useExports(kind, data);
   const option = useMemo(
     () => (palette ? buildChart(kind, data, { p: palette, zoom: true, hero: true, animate: true }) : null),
     [data, palette],
   );
-  const u = unitSuffix(s.unit);
   const range = dateRange(s.time_start, s.time_end);
-  const outShare = 1 - s.control_share;
-
-  const scope = [
-    `${int(s.rows)} records`,
-    s.group !== "All" ? `tool ${s.group}` : null,
-    range,
-  ].filter(Boolean);
 
   return (
-    <section aria-labelledby="verdict" className="pt-10 pb-8">
-      <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-end">
-        <div>
-          <p className="text-sm text-muted">
-            {data.dataset.name}, {scope.join(", ")}
-          </p>
-          <h1
-            id="verdict"
-            className={cx(
-              "mt-3 max-w-[22ch] text-4xl font-semibold tracking-[-0.01em] font-stretch-[125%] sm:text-5xl",
-              VERDICT_COLOR[worst],
-            )}
-          >
-            {VERDICT[worst](s.param.label)}
-          </h1>
-          <p className="mt-4 max-w-[68ch] text-lg text-ink-2">
-            {pct(outShare, 2)} of points across seven control charts sit outside their limits.{" "}
-            {pr.available
-              ? `Predicted ${pr.outcome} risk for the latest 30 records is ${num(pr.risk_pct, 1)}%, against a ${pct(pr.base_rate)} baseline.`
-              : `The risk model is unavailable for this window: ${pr.reason}.`}
-          </p>
-        </div>
-        <HealthGauge score={s.health} label={s.health_label} />
-      </div>
-
-      <div className="mt-10 overflow-hidden rounded-xl border border-line bg-surface">
-        <div className="flex flex-wrap items-start justify-between gap-4 px-5 pt-5 lg:px-6">
-          <div>
-            <h2 className="text-lg font-semibold">
-              {CHARTS[kind].title}: {s.param.label}
-              {s.unit && s.unit !== "a.u." ? ` (${s.unit})` : ""}
-            </h2>
-            <p className="mt-0.5 text-sm text-muted">Every record in the window. Drag the slider or scroll on the chart to zoom into a run.</p>
+    <section aria-labelledby="main-chart-title" className="flex min-w-0 flex-col lg:flex-1">
+      <div className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 id="main-chart-title" className="text-[15px] font-semibold">
+                {CHARTS[kind].title}
+              </h2>
+              <OocBadge kind={kind} data={data} />
+            </div>
+            <p className="mt-0.5 text-xs text-muted tabular-nums" title={range ? `Data window: ${range}` : undefined}>
+              {s.param.label}{u} · every record in the window
+            </p>
           </div>
           <div className="flex items-center gap-1">
             <IconButton label="Download individuals chart as PNG" onClick={png}>
@@ -145,31 +202,14 @@ export function Hero({ data, onExpand }: { data: Analysis; onExpand: (k: ChartKi
               <Expand />
             </IconButton>
           </div>
-        </div>
-        <div className="h-[380px] px-3 pt-4 lg:px-4">
+        </header>
+        <div className="h-[320px] px-3 py-3 lg:h-auto lg:min-h-[300px] lg:flex-1 lg:px-4">
           {option && <EChart ref={chart} option={option} label={`Individuals chart for ${s.param.label}`} className="h-full w-full" />}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 pb-4 lg:px-6">
+        <footer className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-5 py-3">
           <Facts items={limitFacts(kind, data)} />
-          <OocBadge kind={kind} data={data} />
-        </div>
-
-        <dl className="grid grid-cols-2 gap-px border-t border-line bg-line sm:grid-cols-3 lg:grid-cols-6">
-          {[
-            { k: "Mean", v: `${num(s.param.mean, 3)}${u}` },
-            { k: "Std deviation", v: num(s.param.std, 3) },
-            { k: "Latest record", v: `${num(s.param.latest, 3)}${u}` },
-            { k: "Observed range", v: `${num(s.param.min, 2)} to ${num(s.param.max, 2)}` },
-            { k: `${cap(s.outcome)} rate`, v: `${pct(s.defect_rate, 2)}`, sub: `${int(s.defects)} of ${int(s.rows)}` },
-            { k: "Records analysed", v: int(s.rows), sub: `of ${int(s.rows_available)} available` },
-          ].map((f) => (
-            <div key={f.k} className="bg-surface px-5 py-4 lg:px-6">
-              <dt className="text-xs text-muted">{f.k}</dt>
-              <dd className="mt-1 text-xl font-medium tabular-nums">{f.v}</dd>
-              {f.sub && <dd className="text-xs text-muted tabular-nums">{f.sub}</dd>}
-            </div>
-          ))}
-        </dl>
+          <span className="text-xs text-muted">Scroll or drag to zoom</span>
+        </footer>
       </div>
     </section>
   );

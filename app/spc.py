@@ -22,6 +22,19 @@ XBAR_R_CONSTANTS = {
 }
 D2_FOR_MR = 1.128  # n = 2, used to estimate sigma from the moving range
 
+# B3, B4 for S charts, indexed by subgroup size.
+S_CHART_CONSTANTS = {
+    2: (0.000, 3.267),
+    3: (0.000, 2.568),
+    4: (0.000, 2.266),
+    5: (0.000, 2.089),
+    6: (0.030, 1.970),
+    7: (0.118, 1.882),
+    8: (0.185, 1.815),
+    9: (0.239, 1.761),
+    10: (0.284, 1.716),
+}
+
 
 def _mean(values: list[float]) -> float:
     return sum(values) / len(values) if values else 0.0
@@ -83,6 +96,33 @@ def xbar_r(values: list[float], subgroup: int = 5) -> dict:
             "lcl": _r(r_lcl),
             "subgroup": subgroup,
         },
+    }
+
+
+def s_chart(values: list[float], subgroup: int = 5) -> dict:
+    """S chart: standard deviation inside consecutive subgroups."""
+    if subgroup not in S_CHART_CONSTANTS:
+        raise ValueError(f"subgroup must be 2..10, got {subgroup}")
+
+    groups = [values[i : i + subgroup] for i in range(0, len(values) - subgroup + 1, subgroup)]
+    if not groups:
+        raise ValueError("not enough values for one subgroup")
+
+    deviations = [_std(g) for g in groups]
+    center = _mean(deviations)
+    b3, b4 = S_CHART_CONSTANTS[subgroup]
+    ucl, lcl = b4 * center, b3 * center
+    points = [
+        {"i": i + 1, "value": _r(s), "ooc": s > ucl or s < lcl}
+        for i, s in enumerate(deviations)
+    ]
+
+    return {
+        "points": points,
+        "center": _r(center),
+        "ucl": _r(ucl),
+        "lcl": _r(lcl),
+        "subgroup": subgroup,
     }
 
 

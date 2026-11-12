@@ -32,8 +32,9 @@ docker compose run --rm dashboard pytest -q
 
 - **Datasets**: switch between the wafer process-line data and the roll-to-roll printed-PV data.
 - **Filters**: monitored parameter, tool/group, analysis window (last N rows), X̄-R subgroup size.
-- **SPC charts**: I-MR (individuals + moving range), X̄-R, EWMA, CUSUM, p-chart, grouped into
-  three dashboard tabs so the page stays readable.
+- **SPC charts**: I-MR (individuals + moving range), X̄-R-S, EWMA, CUSUM, p-chart. All nine charts
+  appear in an **All charts** view by default, with focused tabs for mean/drift, variation/quality
+  and forecast.
 - **Prediction**: logistic regression on the latest window (risk compared with the baseline rate),
   with ROC-AUC/balanced accuracy, model-skill badge, top risk drivers, a plain-language
   recommendation, and a 20-record trend forecast.
@@ -56,7 +57,7 @@ docker compose run --rm dashboard pytest -q
 ```
 app/
   main.py        FastAPI routes, health score, alerts
-  spc.py         X̄-R, I-MR, EWMA, CUSUM, p-chart, trend math
+  spc.py         X̄-R-S, I-MR, EWMA, CUSUM, p-chart, trend math
   model.py       logistic-regression risk model + driver explanation
   datasets.py    dataset registry and loaders
 frontend/        Next.js + Tailwind + ECharts dashboard (static export, served by FastAPI)

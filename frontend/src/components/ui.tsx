@@ -16,7 +16,7 @@ export function IconButton({
       aria-label={label}
       title={label}
       className={cx(
-        "inline-flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-40",
+        "inline-flex size-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-40",
         className,
       )}
       {...rest}
@@ -26,6 +26,7 @@ export function IconButton({
   );
 }
 
+/** Compact toolbar select: the visible value is the label, the field name is announced by screen readers. */
 export function Select({
   id,
   label,
@@ -42,23 +43,26 @@ export function Select({
   className?: string;
 }) {
   return (
-    <label htmlFor={id} className={cx("flex min-w-0 flex-col gap-1", className)}>
-      <span className="text-xs text-muted">{label}</span>
+    <div className={cx("min-w-0", className)}>
+      <label htmlFor={id} className="sr-only">
+        {label}
+      </label>
       <select
         id={id}
+        title={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-9 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-sm text-ink transition-colors hover:border-line-strong"
+        className="h-8 w-full min-w-0 truncate rounded-full border border-line bg-surface px-3 text-[13px] text-ink-2 transition-colors hover:border-line-strong hover:text-ink focus-visible:border-series"
       >
         {children}
       </select>
-    </label>
+    </div>
   );
 }
 
 export function Panel({ children, className, ...rest }: { children: ReactNode; className?: string } & React.HTMLAttributes<HTMLElement>) {
   return (
-    <section className={cx("rounded-xl border border-line bg-surface", className)} {...rest}>
+    <section className={cx("rounded-2xl border border-line bg-surface shadow-card", className)} {...rest}>
       {children}
     </section>
   );

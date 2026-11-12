@@ -47,6 +47,13 @@ export const CHARTS: Record<ChartKind, ChartSpec> = {
     formula: "LCL = D₃ · R̄, UCL = D₄ · R̄",
     read: "A rising range means the process is getting less consistent even when the mean looks fine.",
   },
+  s: {
+    kind: "s",
+    title: "Subgroup sigma (S)",
+    watches: "Standard deviation inside each subgroup, the S-chart counterpart to R.",
+    formula: "LCL = B₃ · S̄, UCL = B₄ · S̄",
+    read: "Rising sigma means within-batch spread is growing even when the subgroup means look stable.",
+  },
   ewma: {
     kind: "ewma",
     title: "EWMA",
@@ -324,11 +331,12 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
     case "individuals":
     case "moving_range":
     case "xbar":
-    case "r": {
+    case "r":
+    case "s": {
       const chart = c[kind];
       const values = chart.points.map((pt) => pt.value);
       const d = digitsFor(values.concat(chart.ucl, chart.lcl));
-      const color = kind === "r" || kind === "moving_range" ? p.series2 : p.series;
+      const color = kind === "r" || kind === "s" || kind === "moving_range" ? p.series2 : p.series;
       const limits =
         kind === "moving_range"
           ? [
@@ -337,7 +345,11 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
             ]
           : [
               { name: "UCL", value: chart.ucl },
-              { name: kind === "xbar" ? "X̿" : kind === "r" ? "R̄" : "x̄", value: chart.center, center: true },
+              {
+                name: kind === "xbar" ? "X̿" : kind === "r" ? "R̄" : kind === "s" ? "S̄" : "x̄",
+                value: chart.center,
+                center: true,
+              },
               { name: "LCL", value: chart.lcl },
             ];
       const option = base(o, chart.points.map((pt) => pt.i), [], d);
@@ -536,6 +548,7 @@ export function limitFacts(kind: ChartKind, data: Analysis): Fact[] {
     case "individuals":
     case "xbar":
     case "r":
+    case "s":
       return [
         ...(kind !== "individuals" ? [{ k: "Subgroup", v: `n = ${c[kind].subgroup}` }] : []),
         { k: "LCL", v: num(c[kind].lcl, 3) },
@@ -585,6 +598,7 @@ export function toCsv(kind: ChartKind, data: Analysis): string {
     case "moving_range":
     case "xbar":
     case "r":
+    case "s":
       rows.push(["index", "value", "center", "lcl", "ucl", "out_of_control"]);
       c[kind].points.forEach((pt) => rows.push([pt.i, pt.value, c[kind].center, c[kind].lcl, c[kind].ucl, pt.ooc]));
       break;

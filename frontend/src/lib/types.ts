@@ -82,6 +82,7 @@ export interface TrendChart {
 export interface Charts {
   xbar: LimitChart;
   r: LimitChart;
+  s: LimitChart;
   individuals: LimitChart;
   moving_range: LimitChart;
   ewma: EwmaChart;
@@ -161,9 +162,10 @@ export type ChartKind =
   | "moving_range"
   | "xbar"
   | "r"
+  | "s"
   | "ewma"
   | "cusum"
   | "pchart"
   | "trend";
 
-export type View = "mean" | "variation" | "forecast";
+export type View = "all" | "mean" | "variation" | "forecast";

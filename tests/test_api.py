@@ -34,6 +34,7 @@ def test_analyze_returns_all_charts():
     assert set(body["charts"]) == {
         "xbar",
         "r",
+        "s",
         "individuals",
         "moving_range",
         "ewma",

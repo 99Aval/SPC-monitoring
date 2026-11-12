@@ -103,6 +103,7 @@ def analyze(
     try:
         charts = {
             **spc.xbar_r(values, subgroup),
+            "s": spc.s_chart(values, subgroup),
             **spc.individuals(values),
             "ewma": spc.ewma(values),
             "cusum": spc.cusum(values),
@@ -121,7 +122,7 @@ def analyze(
 
     ooc = 0
     total = 0
-    for key in ("xbar", "r", "individuals", "moving_range", "ewma", "cusum", "pchart"):
+    for key in ("xbar", "r", "s", "individuals", "moving_range", "ewma", "cusum", "pchart"):
         points = charts[key]["points"]
         ooc += sum(1 for p in points if p["ooc"])
         total += len(points)
@@ -141,8 +142,8 @@ def analyze(
             {
                 "severity": "high",
                 "title": "EWMA out of control",
-                "detail": f"{param} smoothed value {ewma_last['value']} is outside "
-                f"[{ewma_last['lcl']}, {ewma_last['ucl']}].",
+                "detail": f"{param} smoothed value {ewma_last['value']:.2f} is outside "
+                f"[{ewma_last['lcl']:.2f}, {ewma_last['ucl']:.2f}].",
             }
         )
     cusum_last = charts["cusum"]["points"][-1]
@@ -151,8 +152,8 @@ def analyze(
             {
                 "severity": "high",
                 "title": "CUSUM drift signal",
-                "detail": f"Cumulative deviation reached C+={cusum_last['cplus']} / "
-                f"C-={cusum_last['cminus']} (limit {charts['cusum']['h']}).",
+                "detail": f"Cumulative deviation reached C+={cusum_last['cplus']:.2f} / "
+                f"C-={cusum_last['cminus']:.2f} (limit {charts['cusum']['h']:.2f}).",
             }
         )
     p_last = charts["pchart"]["points"][-1]

@@ -7,8 +7,24 @@ import { ChartCard } from "./chart-card";
 import { cx } from "./ui";
 
 const TABS: { view: View; label: string; hint: string; charts: ChartKind[] }[] = [
-  { view: "mean", label: "Mean and drift", hint: "Is the process centre moving?", charts: ["ewma", "xbar", "cusum"] },
-  { view: "variation", label: "Variation and quality", hint: "Is the spread or the defect rate growing?", charts: ["pchart", "moving_range", "r"] },
+  {
+    view: "all",
+    label: "All charts",
+    hint: "Every control chart: I, MR, X̄, R, S, EWMA, CUSUM, p, plus the forecast.",
+    charts: ["individuals", "moving_range", "xbar", "r", "s", "ewma", "cusum", "pchart", "trend"],
+  },
+  {
+    view: "mean",
+    label: "Mean & drift",
+    hint: "Is the process centre moving? Individuals, subgroup means, EWMA and CUSUM.",
+    charts: ["individuals", "xbar", "ewma", "cusum"],
+  },
+  {
+    view: "variation",
+    label: "Variation",
+    hint: "Is the spread or the defect rate growing? Moving range, subgroup range, subgroup sigma and p chart.",
+    charts: ["moving_range", "r", "s", "pchart"],
+  },
   { view: "forecast", label: "Forecast", hint: "Where is the parameter heading?", charts: ["trend"] },
 ];
 
@@ -35,18 +51,18 @@ export function Workbench({
   };
 
   return (
-    <section aria-labelledby="charts-title" className="pt-14">
-      <div className="flex flex-wrap items-end justify-between gap-6">
-        <div>
-          <h2 id="charts-title" className="text-3xl font-semibold font-stretch-[118%]">
+    <section aria-labelledby="charts-title" className="pt-10">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <h2 id="charts-title" className="text-xl font-semibold tracking-tight">
             Control charts
           </h2>
-          <p className="mt-1 max-w-[70ch] text-ink-2">
-            {data.filter.param_label} over {int(data.summary.rows)} records, subgroups of {data.filter.subgroup},{" "}
-            {data.dataset.outcome_label} bins of {int(data.filter.bin_size)}.
+          <p className="mt-0.5 text-xs text-muted tabular-nums">
+            {data.filter.param_label} · {int(data.summary.rows)} records · subgroups of {data.filter.subgroup} ·{" "}
+            {data.dataset.outcome_label} bins of {int(data.filter.bin_size)}
           </p>
         </div>
-        <div role="tablist" aria-label="Chart groups" className="flex rounded-lg border border-line bg-surface p-0.5">
+        <div role="tablist" aria-label="Chart groups" className="flex flex-wrap rounded-full border border-line bg-surface p-0.5">
           {TABS.map((t, i) => {
             const selected = t.view === view;
             return (
@@ -62,9 +78,12 @@ export function Workbench({
                 tabIndex={selected ? 0 : -1}
                 onKeyDown={(e) => onKey(e, i)}
                 onClick={() => onView(t.view)}
+                title={t.hint}
                 className={cx(
-                  "rounded-md px-4 py-2 text-sm transition-colors",
-                  selected ? "bg-surface-2 font-medium text-ink shadow-[inset_0_0_0_1px_var(--line-strong)]" : "text-muted hover:text-ink",
+                  "h-7 whitespace-nowrap rounded-full px-3 text-[13px] transition-colors",
+                  selected
+                    ? "bg-series/10 font-medium text-ink ring-1 ring-inset ring-series/30"
+                    : "text-muted hover:text-ink",
                 )}
               >
                 {t.label}
@@ -74,11 +93,16 @@ export function Workbench({
         </div>
       </div>
 
-      <div id={`panel-${active.view}`} role="tabpanel" aria-labelledby={`tab-${active.view}`} className="mt-6">
-        <p className="mb-4 text-sm text-muted">{active.hint}</p>
-        <div className="grid gap-5 lg:grid-cols-2">
+      <div id={`panel-${active.view}`} role="tabpanel" aria-labelledby={`tab-${active.view}`} className="mt-5">
+        <div className="grid gap-4 lg:grid-cols-2">
           {active.charts.map((k, i) => (
-            <ChartCard key={`${active.view}-${k}`} kind={k} data={data} wide={i === 0} onExpand={onExpand} />
+            <ChartCard
+              key={`${active.view}-${k}`}
+              kind={k}
+              data={data}
+              wide={active.charts.length % 2 === 1 && (active.view === "all" ? k === "trend" : i === 0)}
+              onExpand={onExpand}
+            />
           ))}
         </div>
       </div>

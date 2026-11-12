@@ -14,7 +14,7 @@ const base = {
   "aria-hidden": true,
 };
 
-/** A printed cell: blue nitride square, two busbars, fine fingers. */
+/** A printed cell: green nitride square, two busbars, fine fingers. */
 export function CellMark(props: P) {
   return (
     <svg viewBox="0 0 28 28" width={28} height={28} aria-hidden {...props}>

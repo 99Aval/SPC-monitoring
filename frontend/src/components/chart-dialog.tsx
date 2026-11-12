@@ -56,7 +56,7 @@ function DialogBody({ kind, data, onClose }: { kind: ChartKind; data: Analysis; 
       <div className="flex min-h-0 flex-col p-6 lg:p-8">
         <header className="flex items-start justify-between gap-6">
           <div>
-            <h2 className="text-2xl font-semibold font-stretch-[112%]">{spec.title}</h2>
+            <h2 className="text-xl font-semibold tracking-tight">{spec.title}</h2>
             <p className="mt-1 text-sm text-muted">
               {data.filter.param_label} on {data.dataset.name}. Scroll or drag the slider to zoom.
             </p>

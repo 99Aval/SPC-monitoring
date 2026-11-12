@@ -35,9 +35,9 @@ export function OocBadge({ kind, data }: { kind: ChartKind; data: Analysis }) {
   const count = oocCount(kind, data);
   if (!count) return null;
   if (count.ooc === 0)
-    return <span className="whitespace-nowrap text-xs text-ok">All {int(count.total)} inside limits</span>;
+    return <span className="whitespace-nowrap text-[11px] text-muted tabular-nums">{int(count.total)} points · inside limits</span>;
   return (
-    <span className="whitespace-nowrap text-xs text-ooc">
+    <span className="whitespace-nowrap text-[11px] text-ooc tabular-nums">
       {int(count.ooc)} of {int(count.total)} outside limits
     </span>
   );
@@ -60,28 +60,37 @@ export function ChartCard({
   const option = useMemo(() => (palette ? buildChart(kind, data, { p: palette }) : null), [kind, data, palette]);
 
   return (
-    <article className={cx("flex flex-col rounded-xl border border-line bg-surface p-5", wide && "lg:col-span-2")}>
-      <header className="flex items-start justify-between gap-4">
+    <article
+      className={cx(
+        "group flex flex-col rounded-2xl border border-line bg-surface p-5 shadow-card transition-colors hover:border-line-strong",
+        wide && "lg:col-span-2",
+      )}
+    >
+      <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-lg font-semibold">{spec.title}</h3>
-          <p className="mt-0.5 max-w-[62ch] text-sm text-muted">{spec.watches}</p>
+          <h3 className="text-sm font-semibold" title={spec.watches}>
+            {spec.title}
+          </h3>
+          <span className="sr-only">{spec.watches}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <IconButton label={`Download ${spec.title} as PNG`} onClick={png}>
-            <ImageIcon />
-          </IconButton>
-          <IconButton label={`Download ${spec.title} data as CSV`} onClick={csv}>
-            <Table />
-          </IconButton>
-          <IconButton label={`Open ${spec.title} full screen`} onClick={() => onExpand(kind)}>
-            <Expand />
-          </IconButton>
+          <div className="flex items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+            <IconButton label={`Download ${spec.title} as PNG`} onClick={png}>
+              <ImageIcon />
+            </IconButton>
+            <IconButton label={`Download ${spec.title} data as CSV`} onClick={csv}>
+              <Table />
+            </IconButton>
+            <IconButton label={`Open ${spec.title} full screen`} onClick={() => onExpand(kind)}>
+              <Expand />
+            </IconButton>
+          </div>
         </div>
       </header>
-      <div className={cx("mt-4", wide ? "h-80" : "h-64")}>
+      <div className={cx("mt-2", wide ? "h-80" : "h-64")}>
         {option && <EChart ref={chart} option={option} label={`${spec.title} chart`} className="h-full w-full" />}
       </div>
-      <footer className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line pt-3">
+      <footer className="mt-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line pt-3">
         <Facts items={limitFacts(kind, data)} />
         <OocBadge kind={kind} data={data} />
       </footer>
