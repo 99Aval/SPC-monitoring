@@ -93,7 +93,8 @@ function compact(value: number): string {
   if (abs >= 10000) return `${num(value / 1000, 1)}k`;
   if (abs >= 100) return num(value, 0);
   if (abs >= 10) return num(value, 1);
-  return num(value, 2);
+  if (abs >= 0.1 || abs === 0) return num(value, 2);
+  return num(value, 4);
 }
 
 function base(o: BuildOptions, categories: (string | number)[], legend: string[], digits = 3): EChartsOption {
@@ -245,13 +246,14 @@ function limitMarks(p: Palette, limits: { name: string; value: number; center?: 
         type: l.center ? "solid" : [5, 4],
         width: 1,
       },
+      // Upper limits label above their line, lower below, centre at the end, so close limits never collide.
       label: {
         show: true,
-        position: "end",
-        distance: 6,
+        position: l.center ? "end" : /^(UCL|\+h)/.test(l.name) ? "insideEndTop" : "insideEndBottom",
+        distance: l.center ? 6 : 3,
         color: l.center ? p.muted : p.ink2,
         fontSize: 11,
-        formatter: `${l.name}\n${num(l.value, digits)}`,
+        formatter: l.center ? `${l.name}\n${num(l.value, digits)}` : `${l.name} ${num(l.value, digits)}`,
         lineHeight: 14,
       },
     })),
