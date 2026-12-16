@@ -2,16 +2,41 @@
 
 University demonstration of Statistical Process Control (SPC) and 20-record process forecasting. Read [ML.md](ML.md) for a presentation walkthrough, a worked early-warning example, model design and measured limitations.
 
-## Run the dashboard
+## Quick start with Docker
 
-Run these commands in the repository root with Docker Desktop running.
+Start Docker Desktop or Docker Engine with Docker Compose installed. Docker builds both the dashboard and API, so you can skip the local Python and Node.js setup.
+
+If you need a fresh copy, clone the repository first.
+
+```sh
+git clone https://github.com/99Aval/SPC-monitoring.git
+cd SPC-monitoring
+```
+
+From the folder containing `docker-compose.yml` and `Datasets/`, run this command to build the image, start the service in the background and wait for it to pass its health check.
 
 ```sh
 docker compose up -d --build --wait
-docker compose ps
 ```
 
-Open [the dashboard](http://localhost:8000) or [the API reference](http://localhost:8000/docs). To stop the service, run `docker compose down`.
+Open **[http://localhost:8000](http://localhost:8000)** for the dashboard or [http://localhost:8000/docs](http://localhost:8000/docs) for the API reference.
+
+| Task | Command |
+| --- | --- |
+| Check that the dashboard is healthy | `docker compose ps` |
+| Follow the server logs | `docker compose logs -f dashboard` |
+| Stop and remove the container | `docker compose down` |
+
+### Run with Docker directly
+
+If you prefer to run without Compose, use these commands from the repository root in PowerShell or Bash. Stop any existing dashboard first so port 8000 is free.
+
+```sh
+docker build -t solarspc-ml:0.3.0 .
+docker run --rm -p 8000:8000 --mount "type=bind,source=$PWD/Datasets,target=/data,readonly" solarspc-ml:0.3.0
+```
+
+This runs in the foreground. Press Ctrl+C to stop it. The dataset files remain on your computer.
 
 The multi-stage build uses Bun and Next.js to export the dashboard and uv to install locked Python dependencies. The final image runs FastAPI as a non-root user. Compose mounts `Datasets/` read-only at `/data`. Restart the service after replacing source files so cached frames and models reload.
 
