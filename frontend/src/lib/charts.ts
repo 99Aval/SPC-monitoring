@@ -475,8 +475,7 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
       if (Array.isArray(option.dataZoom)) {
         option.dataZoom.forEach((z) => Object.assign(z, { startValue: n - tail, endValue: n + h - 1 }));
       }
-      // Bridge the forecast to the last fitted point so the projection reads continuously.
-      const lastFit = chart.points[n - 1]?.fit ?? 0;
+      const lastObserved = chart.points[n - 1].value;
       option.series = [
         lineSeries("Observed", after(chart.points.map((pt) => pt.value)), p.limit, {
           lineStyle: { color: p.limit, width: 1.2 },
@@ -508,7 +507,7 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
             sampling: undefined,
           },
         ),
-        lineSeries("Forecast", before([lastFit, ...chart.forecast.map((f) => f.value)], n - 1), p.warn, {
+        lineSeries("Forecast", before([lastObserved, ...chart.forecast.map((f) => f.value)], n - 1), p.warn, {
           lineStyle: { color: p.warn, width: 2.2 },
           sampling: undefined,
         }),
