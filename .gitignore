@@ -17,3 +17,6 @@ app/web/
 .env
 .env.*
 !.env.example
+
+/temp/
+/agent_temp/

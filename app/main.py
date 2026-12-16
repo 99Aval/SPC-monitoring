@@ -22,7 +22,7 @@ if not WEB_DIR.exists():
 app = FastAPI(
     title="SolarSPC-ML",
     description="Statistical process control and defect-risk prototype for solar PV manufacturing",
-    version="0.2.0",
+    version="0.3.0",
 )
 
 
@@ -298,6 +298,6 @@ else:
     @app.get("/", include_in_schema=False)
     def dashboard_missing() -> PlainTextResponse:
         return PlainTextResponse(
-            "Dashboard build not found. Run `npm run build` in frontend/ or use docker compose.",
+            "Dashboard build not found. Run `bun run build` in frontend/ or use docker compose.",
             status_code=503,
         )
