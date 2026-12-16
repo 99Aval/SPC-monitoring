@@ -78,8 +78,8 @@ export const CHARTS: Record<ChartKind, ChartSpec> = {
   trend: {
     kind: "trend",
     title: "Trend and 20-record forecast",
-    watches: "Least-squares trend over the window, projected 20 records ahead with a 95% residual band.",
-    formula: "ŷ = a + b·i, band ± 1.96 · σᵣ",
+    watches: "Linear fit over the window and a separate 20-record ensemble forecast with a nominal 95% error band.",
+    formula: "Extra Trees, ridge, last value and mean · ± 95th percentile of absolute calibration errors at each horizon",
     read: "A steep slope on a stable chart is an early warning: the process is still in limits but heading out of them.",
   },
 };

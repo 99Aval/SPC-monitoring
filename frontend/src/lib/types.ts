@@ -127,6 +127,7 @@ export interface Alert {
 }
 
 export interface Analysis {
+  live: { sequence: number; anomaly: string | null } | null;
   dataset: { id: string; name: string; subtitle: string; outcome_label: string; source: string };
   filter: {
     param: string;

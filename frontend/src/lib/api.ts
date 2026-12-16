@@ -2,8 +2,8 @@ import type { Analysis, DatasetMeta } from "./types";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
 
-async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, { signal });
+async function request<T>(path: string, signal?: AbortSignal, method = "GET"): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, { signal, method });
   if (!response.ok) {
     let detail = `The server answered ${response.status}.`;
     try {
@@ -29,12 +29,18 @@ export interface AnalyzeQuery {
   subgroup: number;
 }
 
-export function analyze(q: AnalyzeQuery, signal?: AbortSignal) {
+export function analyze(q: AnalyzeQuery, signal: AbortSignal, session: string | null, inject: boolean) {
   const params = new URLSearchParams({
     param: q.param,
     window: String(q.window),
     subgroup: String(q.subgroup),
   });
   if (q.group) params.set("group", q.group);
-  return request<Analysis>(`/api/datasets/${encodeURIComponent(q.dataset)}/analyze?${params}`, signal);
+  const path = `/api/datasets/${encodeURIComponent(q.dataset)}`;
+  if (session) {
+    params.set("session", session);
+    if (inject) params.set("inject", "true");
+    return request<Analysis>(`${path}/live?${params}`, signal, "POST");
+  }
+  return request<Analysis>(`${path}/analyze?${params}`, signal);
 }

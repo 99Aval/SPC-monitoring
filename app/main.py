@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from uuid import UUID
 
 import os
 
@@ -10,7 +11,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import datasets, model, spc
+from . import datasets, forecast, model, simulation, spc
 
 BASE_DIR = Path(__file__).resolve().parent
 # Next.js static export: copied to app/web in the image, or built locally into frontend/out.
@@ -73,6 +74,23 @@ def analyze(
     window: int = Query(default=2000, ge=100, le=20000),
     subgroup: int = Query(default=5, ge=2, le=10),
 ) -> dict:
+    return build_analysis(dataset_id, param, group, window, subgroup)
+
+
+@app.post("/api/datasets/{dataset_id}/live")
+def live(
+    dataset_id: str,
+    session: UUID,
+    param: str | None = None,
+    group: str | None = None,
+    window: int = Query(default=2000, ge=100, le=20000),
+    subgroup: int = Query(default=5, ge=2, le=10),
+    inject: bool = False,
+) -> dict:
+    return build_analysis(dataset_id, param, group, window, subgroup, session, inject)
+
+
+def build_analysis(dataset_id, param, group, window, subgroup, session=None, inject=False):
     if dataset_id not in datasets.DATASETS:
         raise HTTPException(status_code=404, detail="unknown dataset")
 
@@ -86,10 +104,17 @@ def analyze(
     if param not in available_params:
         raise HTTPException(status_code=400, detail=f"param must be one of {available_params}")
 
-    try:
+    if group and group not in meta["groups_values"]:
+        raise HTTPException(status_code=400, detail="unknown tool group")
+
+    stream = None
+    live_info = None
+    if session:
+        stream = simulation.session(session, dataset_id, group or None)
+        df, live_info = stream.snapshot(param, window, inject)
+        meta["rows"] = min(live_info["sequence"], simulation.CAPACITY)
+    else:
         df = datasets.filter_frame(dataset_id, group, window)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     outcome_column = cfg["outcome"]["column"]
     working = df.dropna(subset=[param, outcome_column]).reset_index(drop=True)
@@ -98,7 +123,7 @@ def analyze(
 
     values = [float(v) for v in working[param].tolist()]
     outcomes = model._binary(working[outcome_column]).tolist()
-    bin_size = cfg["bin_size"]
+    bin_size = 25 if stream else cfg["bin_size"]
 
     try:
         charts = {
@@ -110,12 +135,18 @@ def analyze(
             "pchart": spc.p_chart(
                 outcomes, bin_size=bin_size, labels=_pchart_labels(working, cfg, bin_size)
             ),
-            "trend": spc.trend_forecast(values),
+            "trend": stream.trend(values, param) if stream else forecast.chart(
+                values, forecast.historical_model(dataset_id, group, param)
+            ),
         }
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     prediction = model.predict_risk(working, cfg)
+
+    if stream and prediction["available"]:
+        prediction["note"] = "Simulation only. " + prediction["note"]
+        prediction["recommendation"] = "Review the simulated measurements and control charts."
 
     defects = int(sum(outcomes))
     defect_rate = defects / len(outcomes)
@@ -136,6 +167,9 @@ def analyze(
     health_score = _clamp(health_score)
 
     alerts: list[dict] = []
+    warning = forecast.crossing(charts["trend"], charts["individuals"])
+    if warning:
+        alerts.append(warning)
     ewma_last = charts["ewma"]["points"][-1]
     if ewma_last["ooc"]:
         alerts.append(
@@ -232,12 +266,13 @@ def analyze(
     }
 
     return {
+        "live": live_info,
         "dataset": {
             "id": cfg["id"],
             "name": cfg["name"],
             "subtitle": cfg["subtitle"],
             "outcome_label": cfg["outcome"]["label"],
-            "source": cfg["source"],
+            "source": "Simulation" if stream else cfg["source"],
         },
         "filter": {
             "param": param,

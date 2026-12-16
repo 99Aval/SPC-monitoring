@@ -21,6 +21,11 @@ interface Props {
   status: string;
   updated: string;
   presenting: boolean;
+  live: boolean;
+  anomaly: string | null;
+  canInject: boolean;
+  onToggle: () => void;
+  onInject: () => void;
   onDataset: (id: string) => void;
   onChange: (patch: Partial<AnalyzeQuery>) => void;
   onRefresh: () => void;
@@ -34,6 +39,11 @@ export function Topbar({
   status,
   updated,
   presenting,
+  live,
+  anomaly,
+  canInject,
+  onToggle,
+  onInject,
   onDataset,
   onChange,
   onRefresh,
@@ -75,6 +85,32 @@ export function Topbar({
             })}
           </div>
         )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            role="switch"
+            aria-label="Simulated live data"
+            aria-checked={live}
+            onClick={onToggle}
+            className="inline-flex h-8 items-center gap-2 rounded-full border border-line px-3 text-[13px] hover:border-line-strong"
+          >
+            <span className={cx("flex h-4 w-7 items-center rounded-full p-0.5", live ? "justify-end bg-series" : "bg-muted")}>
+              <span className="size-3 rounded-full bg-bg" />
+            </span>
+            {live ? "Simulated live" : "Stored data"}
+          </button>
+          {live && (
+            <button
+              type="button"
+              disabled={!canInject || Boolean(anomaly)}
+              onClick={onInject}
+              className="h-8 rounded-full border border-ooc/40 bg-ooc/10 px-3 text-[13px] text-ooc hover:border-ooc disabled:opacity-60"
+            >
+              {anomaly ? `Simulating · ${meta?.params.find((p) => p.key === anomaly)?.label ?? anomaly}` : "Simulate anomaly"}
+            </button>
+          )}
+        </div>
 
         <div className="ml-auto flex items-center gap-1.5">
           <span className="mr-1 hidden items-center gap-1.5 text-xs text-muted sm:inline-flex" title={status}>

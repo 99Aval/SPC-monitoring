@@ -60,12 +60,12 @@ export default function Dashboard() {
   const [expanded, setExpanded] = useState<ChartKind | null>(null);
   const [presenting, setPresenting] = useState(false);
   const [nonce, setNonce] = useState(0);
-  const loadedOnce = useRef(false);
+  const [session, setSession] = useState<string | null>(null);
+  const [injecting, setInjecting] = useState(false);
+  const pending = useRef<AnalyzeQuery | null>(null);
 
   const loadDatasets = useCallback(() => {
     const ctrl = new AbortController();
-    setError(null);
-    setLoading(true);
     getDatasets(ctrl.signal)
       .then((list) => {
         setDatasets(list);
@@ -90,23 +90,34 @@ export default function Dashboard() {
     if (!query) return;
     syncUrl(query);
     const ctrl = new AbortController();
-    setLoading(true);
-    setError(null);
-    analyze(query, ctrl.signal)
-      .then((result) => {
+    let timer: number | undefined;
+    const refresh = async () => {
+      const inject = pending.current === query;
+      pending.current = null;
+      try {
+        const result = await analyze(query, ctrl.signal, session, inject);
+        if (ctrl.signal.aborted) return;
         setData(result);
         setUpdatedAt(new Date());
-        loadedOnce.current = true;
-      })
-      .catch((e: Error) => {
-        if (e.name === "AbortError") return;
-        setError(`Analysis failed. ${e.message}`);
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
-      });
-    return () => ctrl.abort();
-  }, [query, nonce]);
+        setError(null);
+      } catch (e) {
+        if (ctrl.signal.aborted) return;
+        setError(`Analysis failed. ${(e as Error).message}`);
+        if (session) setData(null);
+      } finally {
+        if (!ctrl.signal.aborted) {
+          setLoading(false);
+          setInjecting(false);
+          if (session) timer = window.setTimeout(refresh, 1000);
+        }
+      }
+    };
+    void refresh();
+    return () => {
+      ctrl.abort();
+      window.clearTimeout(timer);
+    };
+  }, [query, nonce, session]);
 
   useEffect(() => {
     const onFs = () => {
@@ -134,9 +145,24 @@ export default function Dashboard() {
     }
   }, []);
 
+  const beginUpdate = () => {
+    setLoading(true);
+    setError(null);
+  };
+
+  const retry = () => {
+    beginUpdate();
+    if (query) setNonce((n) => n + 1);
+    else loadDatasets();
+  };
+
   const onDataset = (id: string) => {
     const meta = datasets?.find((d) => d.id === id);
-    if (meta) setQuery(defaultQuery(meta));
+    if (meta) {
+      beginUpdate();
+      setData(null);
+      setQuery(defaultQuery(meta));
+    }
   };
 
   const meta = datasets?.find((d) => d.id === query?.dataset);
@@ -162,9 +188,26 @@ export default function Dashboard() {
         status={status}
         updated={updated}
         presenting={presenting}
+        live={Boolean(session)}
+        anomaly={data?.live?.anomaly ?? null}
+        canInject={Boolean(data?.live) && !injecting && !loading && !error}
+        onToggle={() => {
+          beginUpdate();
+          setData(null);
+          setUpdatedAt(null);
+          const token = crypto.getRandomValues(new Uint8Array(16));
+          setSession(session ? null : Array.from(token, (v) => v.toString(16).padStart(2, "0")).join(""));
+        }}
+        onInject={() => {
+          pending.current = query;
+          setInjecting(true);
+        }}
         onDataset={onDataset}
-        onChange={(patch) => setQuery((q) => (q ? { ...q, ...patch } : q))}
-        onRefresh={() => setNonce((n) => n + 1)}
+        onChange={(patch) => {
+          beginUpdate();
+          setQuery((q) => (q ? { ...q, ...patch } : q));
+        }}
+        onRefresh={retry}
         onPresent={togglePresent}
       />
 
@@ -174,7 +217,7 @@ export default function Dashboard() {
             <p className="text-ink">{error}</p>
             <button
               type="button"
-              onClick={() => (query ? setNonce((n) => n + 1) : loadDatasets())}
+              onClick={retry}
               className="h-8 rounded-full border border-line-strong bg-surface px-3 text-[13px] hover:border-ink-2"
             >
               Try again

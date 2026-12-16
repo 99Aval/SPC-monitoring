@@ -140,7 +140,7 @@ def predict_risk(df: pd.DataFrame, cfg: dict) -> dict:
         recommendation += f" Check {hint}."
 
     note = (
-        "Prototype logistic regression trained on the most recent 75% of the current window. "
+        "Prototype logistic regression trained on the first 75% of the current window. "
         "Advisory only — it is not validated on EMMVEE production data."
     )
     if skill == "weak":
