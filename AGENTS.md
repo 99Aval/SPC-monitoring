@@ -5,6 +5,7 @@
 - Keep Datasets and Documents read-only. Never search, read or edit the user's temp folder. Use ignored agent_temp for scratch work and clean it up.
 - Use Git. Leave commits and pushes to the user unless separately authorized. Add tests only when requested.
 - Preserve the two production lines, the eight SPC charts, the 20-record forecast and the existing dashboard layout. Maintain a clear distinction between stored and simulated observations.
+- Anchor the plotted forecast to the last observation. Preserve the live zoom span across updates. Follow new samples at the right edge and retain the selected history when panned back.
 - Treat outputs as advisory. The cell CSV is a semiconductor proxy and printed PV uses an outlier flag. Plant deployment needs line-specific measurements, aligned inspection labels and independent validation.
 
 ## Runtime

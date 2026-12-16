@@ -88,7 +88,7 @@ export function ChartCard({
         </div>
       </header>
       <div className={cx("mt-2", wide ? "h-80" : "h-64")}>
-        {option && <EChart ref={chart} option={option} label={`${spec.title} chart`} className="h-full w-full" />}
+        {option && <EChart ref={chart} kind={kind} data={data} option={option} label={`${spec.title} chart`} className="h-full w-full" />}
       </div>
       <footer className="mt-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line pt-3">
         <Facts items={limitFacts(kind, data)} />

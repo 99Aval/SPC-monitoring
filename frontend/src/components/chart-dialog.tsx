@@ -70,7 +70,7 @@ function DialogBody({ kind, data, onClose }: { kind: ChartKind; data: Analysis; 
           </button>
         </header>
         <div className="mt-6 min-h-[320px] flex-1">
-          {option && <EChart ref={chart} option={option} label={`${spec.title} chart, zoomable`} className="h-full w-full" />}
+          {option && <EChart ref={chart} kind={kind} data={data} option={option} label={`${spec.title} chart, zoomable`} className="h-full w-full" />}
         </div>
       </div>
 

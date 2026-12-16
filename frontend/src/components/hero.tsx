@@ -204,7 +204,7 @@ export function MainChart({ data, onExpand }: { data: Analysis; onExpand: (k: Ch
           </div>
         </header>
         <div className="h-[320px] px-3 py-3 lg:h-auto lg:min-h-[300px] lg:flex-1 lg:px-4">
-          {option && <EChart ref={chart} option={option} label={`Individuals chart for ${s.param.label}`} className="h-full w-full" />}
+          {option && <EChart ref={chart} kind={kind} data={data} option={option} label={`Individuals chart for ${s.param.label}`} className="h-full w-full" />}
         </div>
         <footer className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-5 py-3">
           <Facts items={limitFacts(kind, data)} />
