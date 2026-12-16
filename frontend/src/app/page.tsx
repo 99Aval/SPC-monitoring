@@ -8,10 +8,38 @@ import { Topbar, WINDOWS } from "@/components/topbar";
 import { MainChart, Overview } from "@/components/hero";
 import { AlertsPanel, RiskPanel } from "@/components/insights";
 import { Workbench } from "@/components/workbench";
+import { TimelineDrawer, timelineCounts } from "@/components/timeline";
 import { Method } from "@/components/method";
 import { ChartDialog } from "@/components/chart-dialog";
 import { cx } from "@/components/ui";
 
+// Browser-side memory so a refresh resumes the same simulated stream and layout.
+const LIVE_TOKEN = "spc-live-token";
+const LIVE_ON = "spc-live-on";
+const VIEW_KEY = "spc-view";
+const VIEWS: View[] = ["all", "mean", "variation", "forecast"];
+function remember(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    /* storage unavailable: the page still works, it just starts fresh after a refresh */
+  }
+}
+function recall(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function liveToken(fresh = false): string {
+  const saved = recall(LIVE_TOKEN);
+  if (!fresh && saved && /^[0-9a-f]{32}$/.test(saved)) return saved;
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, "0")).join("");
+  remember(LIVE_TOKEN, token);
+  return token;
+}
 function defaultQuery(meta: DatasetMeta): AnalyzeQuery {
   return {
     dataset: meta.id,
@@ -58,6 +86,7 @@ export default function Dashboard() {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [view, setView] = useState<View>("all");
   const [expanded, setExpanded] = useState<ChartKind | null>(null);
+  const [timelineOpen, setTimelineOpen] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [session, setSession] = useState<string | null>(null);
@@ -74,6 +103,10 @@ export default function Dashboard() {
           setLoading(false);
           return;
         }
+        // Restore the saved stream and tab together with the query, so the first request already uses them.
+        if (recall(LIVE_ON) === "1") setSession(liveToken());
+        const saved = recall(VIEW_KEY) as View | null;
+        if (saved && VIEWS.includes(saved)) setView(saved);
         setQuery(queryFromUrl(list));
       })
       .catch((e: Error) => {
@@ -195,8 +228,16 @@ export default function Dashboard() {
           beginUpdate();
           setData(null);
           setUpdatedAt(null);
-          const token = crypto.getRandomValues(new Uint8Array(16));
-          setSession(session ? null : Array.from(token, (v) => v.toString(16).padStart(2, "0")).join(""));
+          remember(LIVE_ON, session ? "0" : "1");
+          setSession(session ? null : liveToken());
+        }}
+        timeline={data ? { ...timelineCounts(data), open: timelineOpen } : null}
+        onTimeline={() => setTimelineOpen((o) => !o)}
+        onNewRun={() => {
+          beginUpdate();
+          setData(null);
+          setUpdatedAt(null);
+          setSession(liveToken(true));
         }}
         onInject={() => {
           pending.current = query;
@@ -237,7 +278,15 @@ export default function Dashboard() {
               </div>
               <RiskPanel p={data.prediction} />
             </div>
-            <Workbench data={data} view={view} onView={setView} onExpand={setExpanded} />
+            <Workbench
+              data={data}
+              view={view}
+              onView={(v) => {
+                remember(VIEW_KEY, v);
+                setView(v);
+              }}
+              onExpand={setExpanded}
+            />
             <Method meta={meta} />
           </div>
         )}
@@ -254,6 +303,7 @@ export default function Dashboard() {
       </main>
 
       <ChartDialog kind={expanded} data={data} onClose={() => setExpanded(null)} />
+      <TimelineDrawer data={data} open={timelineOpen && Boolean(data)} onClose={() => setTimelineOpen(false)} />
     </>
   );
 }

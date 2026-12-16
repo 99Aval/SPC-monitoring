@@ -1,6 +1,7 @@
 """Clock-driven, per-session simulations. Source frames are never modified."""
 
 import time
+import uuid
 from functools import lru_cache
 from threading import Lock
 
@@ -44,6 +45,9 @@ def simulation_model(dataset_id):
 class Simulation:
     def __init__(self, dataset_id, group, seed=None):
         self.lock = Lock()
+        self.run_id = uuid.uuid4().hex
+        self.group = group or ""
+        self.injections = []
         self.dataset_id = dataset_id
         self.cfg = datasets.DATASETS[dataset_id]
         self.rng = np.random.default_rng(seed)
@@ -64,6 +68,13 @@ class Simulation:
         self.epoch = pd.Timestamp.now(tz="UTC") - pd.Timedelta(seconds=WARMUP / RATE)
         self.event = None
         self.append(WARMUP)
+
+    @property
+    def run(self):
+        return {
+            "run_id": self.run_id, "dataset_id": self.dataset_id, "group": self.group,
+            "epoch_ms": int(self.epoch.value // 1_000_000), "rate": RATE, "warmup": WARMUP,
+        }
 
     def append(self, size):
         indices = self.rng.integers(len(self.samples), size=size)
@@ -90,8 +101,11 @@ class Simulation:
         if "Particle_Count" in batch:
             batch["Particle_Count"] = batch["Particle_Count"].clip(lower=0).round()
         batch[self.outcome] = flags
+        # Trace columns: absolute record number and simulated UTC timestamp, for every line.
+        batch["_seq"] = ticks
+        batch["_time"] = self.epoch + pd.to_timedelta(ticks / RATE, unit="s")
         if self.cfg["time"]:
-            batch[self.cfg["time"]] = self.epoch + pd.to_timedelta(ticks / RATE, unit="s")
+            batch[self.cfg["time"]] = batch["_time"]
         self.frame = pd.concat([self.frame, batch], ignore_index=True).tail(CAPACITY)
         self.count += size
 
@@ -103,6 +117,10 @@ class Simulation:
                 self.append(min(pending, CAPACITY))
             if inject and not self.event:
                 self.event = self.count, param
+                self.injections.append({
+                    "seq": self.count, "param": param,
+                    "time": self.epoch + pd.Timedelta(seconds=self.count / RATE),
+                })
             baseline = float((self.flags > 0).mean())
             first = self.count - self.event[0] + 1 if self.event else None
             forced = 0 if first is None else max(

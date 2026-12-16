@@ -5,7 +5,7 @@ import { buildChart, CHARTS, limitFacts } from "@/lib/charts";
 import type { Analysis, ChartKind } from "@/lib/types";
 import { EChart } from "./echart";
 import { Close, ImageIcon, Table } from "./icons";
-import { OocBadge, useExports } from "./chart-card";
+import { OocBadge, Provenance, useExports } from "./chart-card";
 import { useTheme } from "./theme";
 import { Facts } from "./ui";
 
@@ -60,6 +60,7 @@ function DialogBody({ kind, data, onClose }: { kind: ChartKind; data: Analysis; 
             <p className="mt-1 text-sm text-muted">
               {data.filter.param_label} on {data.dataset.name}. Scroll or drag the slider to zoom.
             </p>
+            <Provenance kind={kind} data={data} className="mt-1" />
           </div>
           <button
             type="button"

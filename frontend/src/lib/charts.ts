@@ -2,6 +2,7 @@ import type { EChartsOption } from "echarts";
 import type { Palette } from "@/components/theme";
 import type { Analysis, ChartKind } from "./types";
 import { num, pct, signed, unitSuffix } from "./format";
+import { stamper, type Stamper } from "./stamps";
 
 export interface BuildOptions {
   p: Palette;
@@ -37,7 +38,7 @@ export const CHARTS: Record<ChartKind, ChartSpec> = {
     kind: "xbar",
     title: "Subgroup means (X̄)",
     watches: "Means of consecutive subgroups, sensitive to shifts in the process centre.",
-    formula: "X̿ ± A₂ · R̄, or X̿ ± 3s / √n when ρ₁ > 0.8",
+    formula: "X̿ ± A₂ · R̄, or X̿ ± 3s · √(c/n) with the AR(1) factor c when ρ₁ > 0.8",
     read: "Points outside limits mean the process centre has moved. Several in a row on one side point to sustained drift.",
   },
   r: {
@@ -58,14 +59,14 @@ export const CHARTS: Record<ChartKind, ChartSpec> = {
     kind: "ewma",
     title: "EWMA",
     watches: "Exponentially weighted mean, λ = 0.2. Detects small sustained shifts early.",
-    formula: "x̄ ± 3σ · √(λ/(2−λ) · (1−(1−λ)²ⁱ))",
+    formula: "x̄ ± 3σ · √(f · λ/(2−λ) · (1−(1−λ)²ⁱ)), f = (1+(1−λ)ρ₁)/(1−(1−λ)ρ₁) when ρ₁ > 0.8, else 1",
     read: "Crossing a limit means a small, persistent shift has built up. Its timing depends on the observed series.",
   },
   cusum: {
     kind: "cusum",
     title: "CUSUM",
     watches: "Two-sided tabular CUSUM on standardised values, k = 0.5, h = 5.",
-    formula: "C⁺ = max(0, C⁺ + z − k), C⁻ = max(0, C⁻ − z − k)",
+    formula: "C⁺ = max(0, C⁺ + z − k), C⁻ = max(0, C⁻ − z − k), z scaled by the long-run σ√((1+ρ₁)/(1−ρ₁)) when ρ₁ > 0.8",
     read: "C⁺ above h means the process runs high; C⁻ below −h means it runs low. Both plotted series use standardised units.",
   },
   pchart: {
@@ -97,7 +98,7 @@ function compact(value: number): string {
   return num(value, 4);
 }
 
-function base(o: BuildOptions, categories: (string | number)[], legend: string[], digits = 3): EChartsOption {
+function base(o: BuildOptions, categories: (string | number)[], legend: string[], digits: number, st: Stamper): EChartsOption {
   const { p } = o;
   const axisText = { color: p.muted, fontFamily: "inherit", fontSize: o.hero ? 12 : 11 };
   return {
@@ -139,7 +140,7 @@ function base(o: BuildOptions, categories: (string | number)[], legend: string[]
       formatter: (raw: unknown) => {
         const items = (Array.isArray(raw) ? raw : [raw]) as {
           seriesName: string;
-          axisValueLabel: string;
+          dataIndex: number;
           color: string;
           value: unknown;
         }[];
@@ -153,8 +154,9 @@ function base(o: BuildOptions, categories: (string | number)[], legend: string[]
           })
           .filter(Boolean)
           .join("");
-        const head = items[0]?.axisValueLabel ?? "";
-        return `<div style="color:${p.muted};margin-bottom:4px">${head}</div>${rows}`;
+        const [when, ...rest] = items.length ? st.lines(items[0].dataIndex) : [""];
+        const head = `<div style="margin-bottom:4px"><b style="font-variant-numeric:tabular-nums">${when}</b>${rest.map((l) => `<div style="color:${p.muted};font-size:11px">${l}</div>`).join("")}</div>`;
+        return `${head}${rows}`;
       },
     },
     xAxis: {
@@ -163,7 +165,7 @@ function base(o: BuildOptions, categories: (string | number)[], legend: string[]
       boundaryGap: false,
       axisLine: { lineStyle: { color: p.line } },
       axisTick: { show: false },
-      axisLabel: { ...axisText, hideOverlap: true },
+      axisLabel: { ...axisText, hideOverlap: true, formatter: (_: string, index: number) => st.axis(index) },
       splitLine: { show: false },
     },
     yAxis: {
@@ -189,6 +191,10 @@ function base(o: BuildOptions, categories: (string | number)[], legend: string[]
             handleStyle: { color: p.surface, borderColor: p.limit },
             moveHandleStyle: { color: p.lineStrong },
             textStyle: { color: p.muted, fontSize: 11 },
+            labelFormatter: (value: number | string, text: string) => {
+              const at = Math.round(Number(value));
+              return Number.isFinite(at) ? st.axis(at) : text;
+            },
             brushSelect: false,
           },
         ]
@@ -329,6 +335,7 @@ function digitsFor(values: number[]): number {
 
 export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EChartsOption {
   const { p } = o;
+  const st = stamper(kind, data);
   const c = data.charts;
 
   switch (kind) {
@@ -356,7 +363,7 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
               },
               { name: "LCL", value: chart.lcl },
             ];
-      const option = base(o, chart.points.map((pt) => pt.i), [], d);
+      const option = base(o, chart.points.map((pt) => pt.i), [], d, st);
       option.series = [
         lineSeries(CHARTS[kind].title.split(" (")[0], flagged(values, chart.points.map((pt) => pt.ooc)), color, { sampling: undefined,
           lineStyle: { width: o.hero ? 1.2 : 1.3 },
@@ -379,7 +386,7 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
       const lower = chart.points.map((pt) => pt.lcl);
       const upper = chart.points.map((pt) => pt.ucl);
       const d = digitsFor(upper.concat(lower));
-      const option = base(o, chart.points.map((pt) => pt.i), [], d);
+      const option = base(o, chart.points.map((pt) => pt.i), [], d, st);
       option.series = [
         ...varyingBand(p, lower, upper, "ewma-band"),
         lineSeries("EWMA", flagged(values, chart.points.map((pt) => pt.ooc)), p.series, { sampling: undefined,
@@ -398,7 +405,7 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
 
     case "cusum": {
       const chart = c.cusum;
-      const option = base(o, chart.points.map((pt) => pt.i), ["C⁺", "C⁻"], 3);
+      const option = base(o, chart.points.map((pt) => pt.i), ["C⁺", "C⁻"], 3, st);
       option.series = [
         lineSeries(
           "C⁺",
@@ -437,7 +444,7 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
       const values = chart.points.map((pt) => pt.p * 100);
       const lower = chart.points.map((pt) => pt.lcl * 100);
       const upper = chart.points.map((pt) => pt.ucl * 100);
-      const option = base(o, chart.points.map((pt) => pt.label), [], 2);
+      const option = base(o, chart.points.map((pt) => pt.label), [], 2, st);
       (option.yAxis as Record<string, unknown>).axisLabel = {
         color: p.muted,
         fontSize: o.hero ? 12 : 11,
@@ -472,7 +479,7 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
       const all = chart.points.map((pt) => pt.value).concat(chart.forecast.map((f) => f.ucl), chart.forecast.map((f) => f.lcl));
       const d = digitsFor(all);
       // Open on the recent tail so the 20-record forecast is legible; the slider reaches the full window.
-      const option = base({ ...o, zoom: true }, labels, ["Observed", "Fitted trend", "Forecast"], d);
+      const option = base({ ...o, zoom: true }, labels, ["Observed", "Fitted trend", "Forecast"], d, st);
       const tail = Math.min(n, 400);
       if (Array.isArray(option.dataZoom)) {
         option.dataZoom.forEach((z) => Object.assign(z, { startValue: n - tail, endValue: n + h - 1 }));
@@ -594,36 +601,48 @@ export function limitFacts(kind: ChartKind, data: Analysis): Fact[] {
 }
 
 /* ------------------------------------------------------------- CSV export */
-
+const STAMP_COLUMNS = ["time_start", "time_end", "record_first", "record_last"];
+export function csvCell(value: string | number | boolean): string {
+  const text = String(value);
+  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
 export function toCsv(kind: ChartKind, data: Analysis): string {
   const c = data.charts;
+  const st = stamper(kind, data);
   const rows: (string | number | boolean)[][] = [];
+  const add = (pos: number, index: number | string, ...rest: (string | number | boolean)[]) =>
+    rows.push([index, ...st.csv(pos), ...rest]);
   switch (kind) {
     case "individuals":
     case "moving_range":
     case "xbar":
     case "r":
     case "s":
-      rows.push(["index", "value", "center", "lcl", "ucl", "out_of_control"]);
-      c[kind].points.forEach((pt) => rows.push([pt.i, pt.value, c[kind].center, c[kind].lcl, c[kind].ucl, pt.ooc]));
+      rows.push(["index", ...STAMP_COLUMNS, "value", "center", "lcl", "ucl", "out_of_control"]);
+      c[kind].points.forEach((pt, k) => add(k, pt.i, pt.value, c[kind].center, c[kind].lcl, c[kind].ucl, pt.ooc));
       break;
     case "ewma":
-      rows.push(["index", "ewma", "center", "lcl", "ucl", "out_of_control"]);
-      c.ewma.points.forEach((pt) => rows.push([pt.i, pt.value, c.ewma.center, pt.lcl, pt.ucl, pt.ooc]));
+      rows.push(["index", ...STAMP_COLUMNS, "ewma", "center", "lcl", "ucl", "out_of_control"]);
+      c.ewma.points.forEach((pt, k) => add(k, pt.i, pt.value, c.ewma.center, pt.lcl, pt.ucl, pt.ooc));
       break;
     case "cusum":
-      rows.push(["index", "c_plus", "c_minus", "h", "out_of_control"]);
-      c.cusum.points.forEach((pt) => rows.push([pt.i, pt.cplus, pt.cminus, c.cusum.h, pt.ooc]));
+      rows.push(["index", ...STAMP_COLUMNS, "c_plus", "c_minus", "h", "out_of_control"]);
+      c.cusum.points.forEach((pt, k) => add(k, pt.i, pt.cplus, pt.cminus, c.cusum.h, pt.ooc));
       break;
     case "pchart":
-      rows.push(["bin", "label", "n", "defects", "p", "center", "lcl", "ucl", "out_of_control"]);
-      c.pchart.points.forEach((pt) => rows.push([pt.i, `"${pt.label}"`, pt.n, pt.defects, pt.p, pt.center, pt.lcl, pt.ucl, pt.ooc]));
+      rows.push(["bin", ...STAMP_COLUMNS, "label", "n", "defects", "p", "center", "lcl", "ucl", "out_of_control"]);
+      c.pchart.points.forEach((pt, k) => add(k, pt.i, pt.label, pt.n, pt.defects, pt.p, pt.center, pt.lcl, pt.ucl, pt.ooc));
       break;
     case "trend":
-      rows.push(["index", "observed", "fit", "forecast", "lower_95", "upper_95"]);
-      c.trend.points.forEach((pt) => rows.push([pt.i, pt.value, pt.fit, "", "", ""]));
-      c.trend.forecast.forEach((f) => rows.push([f.i, "", "", f.value, f.lcl, f.ucl]));
+      rows.push(["index", ...STAMP_COLUMNS, "observed", "fit", "forecast", "lower_95", "upper_95"]);
+      c.trend.points.forEach((pt, k) => add(k, pt.i, pt.value, pt.fit, "", "", ""));
+      c.trend.forecast.forEach((f) => add(f.i, f.i, "", "", f.value, f.lcl, f.ucl));
       break;
   }
-  return rows.map((r) => r.join(",")).join("\n");
+  // Every row names its source so exports stay traceable after they are merged or renamed.
+  const source = data.trace.origin === "simulated" ? "simulation" : data.dataset.source;
+  const tail = [data.dataset.id, data.filter.param, source, data.generated_at];
+  return rows
+    .map((r, k) => [...r, ...(k === 0 ? ["dataset", "parameter", "source", "computed_at"] : tail)].map(csvCell).join(","))
+    .join("\n");
 }

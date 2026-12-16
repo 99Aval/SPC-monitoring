@@ -11,7 +11,10 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import datasets, forecast, model, simulation, spc
+import statistics
+from datetime import datetime, timezone
+import pandas as pd
+from . import datasets, events, forecast, model, simulation, spc, store
 
 BASE_DIR = Path(__file__).resolve().parent
 # Next.js static export: copied to app/web in the image, or built locally into frontend/out.
@@ -54,6 +57,111 @@ def _pchart_labels(df, cfg: dict, bin_size: int) -> list[str]:
 
 def _severity_rank(alert: dict) -> int:
     return {"high": 0, "medium": 1, "low": 2, "ok": 3}[alert["severity"]]
+def _epoch_ms(stamps: pd.Series) -> list[int]:
+    origin = pd.Timestamp("1970-01-01", tz=stamps.dt.tz)
+    return [int(v) for v in ((stamps - origin) // pd.Timedelta(milliseconds=1)).tolist()]
+def _trace(working, cfg: dict, live: bool, horizon: int) -> dict:
+    """Record ids and timestamps behind every plotted position, sent once instead of per chart point.
+    Simulated records carry a UTC clock. Stored cell records carry the naive source clock. Stored printed PV
+    has no timestamps in the CSV, so only the source row is reported and none is invented."""
+    if live:
+        ids, stamps, clock = working["_seq"], working["_time"], "utc"
+    else:
+        ids = working["_row"]
+        stamps = working[cfg["time"]] if cfg["time"] else None
+        clock = "source" if cfg["time"] else None
+    ids = [int(v) for v in ids.tolist()]
+    times = _epoch_ms(stamps) if stamps is not None else None
+    future_ids = future_times = step = None
+    if live:
+        future_ids = [ids[-1] + k for k in range(1, horizon + 1)]
+        step = 1000 / simulation.RATE
+    elif times and len(times) > 1:
+        step = statistics.median(b - a for a, b in zip(times[-201:-1], times[-200:]))
+    if times is not None and step:
+        future_times = [round(times[-1] + k * step) for k in range(1, horizon + 1)]
+    return {
+        "origin": "simulated" if live else "stored",
+        "clock": clock,
+        "id_label": "Record" if live else "CSV row",
+        "ids": ids,
+        "ordered": all(a < b for a, b in zip(ids, ids[1:])),
+        "times": times,
+        "future": {"ids": future_ids, "times": future_times, "step_ms": step},
+    }
+def _signals(charts: dict, trace: dict, param: str, window: int, subgroup: int, bin_size: int,
+             outcome: str, unit: str) -> list[dict]:
+    """Chart episodes with record ids and timestamps attached."""
+    ids, times = trace["ids"], trace["times"]
+    out = []
+    for ep in events.detect(charts, len(ids), subgroup, bin_size):
+        first, last = ep["first"], ep["last"]
+        out.append({
+            **ep,
+            "first_seq": ids[first], "last_seq": ids[last],
+            "first_ms": times[first] if times else None, "last_ms": times[last] if times else None,
+            "severity": events.SEVERITY[ep["chart"]],
+            "title": events.title(ep["chart"], outcome),
+            "detail": events.describe(ep["chart"], ep["points"], ep["extreme"], unit),
+            "context": {
+                "window": window, "subgroup": subgroup, "bin_size": bin_size, "unit": unit,
+                "sigma_method": charts["individuals"]["sigma_method"], "extreme": ep["extreme"],
+            },
+        })
+    return out
+def _stored_events(signals: list[dict], trace: dict, generated_at: str, limit: int = 300) -> dict:
+    """Stored episodes are recomputed from the CSV, so they are listed but not written to the database."""
+    listed = [
+        {
+            "id": f"stored-{n}", "origin": "stored", "run": None, "kind": "signal", "chart": s["chart"],
+            "param": s["param"], "severity": s["severity"], "title": s["title"], "detail": s["detail"],
+            "first_record": s["first_seq"], "last_record": s["last_seq"],
+            "start": s["first_ms"], "end": s["last_ms"], "points": s["points"],
+            "status": "active" if s["active"] else "ended",
+            "detected_at": generated_at, "detected_record": trace["ids"][-1], "updated_at": generated_at,
+            "context": s["context"],
+        }
+        for n, s in enumerate(signals, start=1)
+    ]
+    listed.sort(key=lambda e: e["last_record"] if e["start"] is None else e["end"], reverse=True)
+    return {"origin": "stored", "persistent": False, "total": len(listed), "events": listed[:limit],
+            "runs": [], "run": None}
+def _live_states(warning: dict | None, prediction: dict, param: str, trace: dict, charts: dict) -> list[dict]:
+    states = [{
+        "kind": "forecast", "param": param, "active": warning is not None,
+        "severity": "high", "title": "Forecast control-limit crossing",
+        "detail": warning["detail"] if warning else "",
+        "context": {"limits": [charts["individuals"]["lcl"], charts["individuals"]["ucl"]],
+                    "horizon": charts["trend"]["horizon"], "method": "sensor-only forecast"},
+    }]
+    level = prediction.get("level")
+    elevated = prediction.get("available") and level in ("High", "Elevated")
+    states.append({
+        "kind": "risk", "param": "", "active": bool(elevated),
+        "severity": "high" if level == "High" else "medium",
+        "title": f"{level} simulated {prediction.get('outcome')} risk" if elevated else "",
+        "detail": (f"{prediction['risk_pct']}% expected outcome rate against a "
+                   f"{prediction['base_rate'] * 100:.1f}% baseline.") if elevated else "",
+        "context": {"risk_pct": prediction.get("risk_pct"), "base_rate": prediction.get("base_rate"),
+                    "horizon": prediction.get("horizon"), "scripted_records": prediction.get("forced_records"),
+                    "method": "scenario schedule, not the forecast"},
+    })
+    return states
+def _injections(stream, label: dict) -> list[dict]:
+    out = []
+    for item in list(stream.injections):
+        start = int(item["time"].value // 1_000_000)
+        out.append({
+            "seq": item["seq"], "param": item["param"], "ms": start,
+            "end_seq": item["seq"] + simulation.DURATION,
+            "end_ms": start + round(simulation.DURATION * 1000 / simulation.RATE),
+            "title": f"Excursion injected on {label.get(item['param'], item['param'])}",
+            "detail": f"Scripted {simulation.DURATION}-record excursion. Outcome flags are forced on records "
+                      f"{simulation.FAILURE_START} to {simulation.FAILURE_END} after injection.",
+            "context": {"scripted": True, "duration": simulation.DURATION,
+                        "outcomes_from": simulation.FAILURE_START, "outcomes_to": simulation.FAILURE_END},
+        })
+    return out
 
 
 @app.get("/api/health")
@@ -142,6 +250,7 @@ def build_analysis(dataset_id, param, group, window, subgroup, session=None, inj
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    trace = _trace(working, cfg, bool(stream), len(charts["trend"]["forecast"]))
     if stream:
         prediction["level"] = model.risk_level(prediction["risk"], prediction["base_rate"])
     else:
@@ -246,6 +355,20 @@ def build_analysis(dataset_id, param, group, window, subgroup, session=None, inj
     param_meta = next(p for p in cfg["params"] if p["key"] == param)
     unit = param_meta["unit"]
     health_score = round(health_score, 1)
+    generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    signals = _signals(charts, trace, param, window, subgroup, bin_size, cfg["outcome"]["label"], unit)
+    if stream:
+        store.record(
+            stream.run, (trace["ids"][-1], trace["times"][-1]), param, signals,
+            _live_states(warning, prediction, param, trace, charts),
+            _injections(stream, {p["key"]: p["label"] for p in cfg["params"]}),
+        )
+        timeline = {**store.timeline(dataset_id, group or ""), "origin": "simulated", "run": stream.run_id}
+    else:
+        timeline = _stored_events([{**s, "param": param} for s in signals], trace, generated_at)
+    labels = {p["key"]: p["label"] for p in cfg["params"]}
+    for event in timeline["events"]:
+        event["param_label"] = labels.get(event["param"], event["param"])
     summary = {
         "rows": int(len(working)),
         "rows_available": int(meta["rows"] or 0),
@@ -266,6 +389,9 @@ def build_analysis(dataset_id, param, group, window, subgroup, session=None, inj
     }
 
     return {
+        "generated_at": generated_at,
+        "trace": trace,
+        "timeline": timeline,
         "live": live_info,
         "dataset": {
             "id": cfg["id"],

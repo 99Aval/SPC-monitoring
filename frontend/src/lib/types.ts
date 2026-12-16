@@ -129,7 +129,51 @@ export interface Alert {
   detail: string;
 }
 
+export type EventSeverity = Severity | "info";
+export interface Trace {
+  origin: "simulated" | "stored";
+  /** utc: real instants shown in local time. source: naive CSV timestamps shown as written. null: the source has none. */
+  clock: "utc" | "source" | null;
+  id_label: string;
+  ids: number[];
+  ordered: boolean;
+  times: number[] | null;
+  future: { ids: number[] | null; times: number[] | null; step_ms: number | null };
+}
+export interface TimelineEvent {
+  id: number | string;
+  origin: "simulated" | "stored";
+  run: string | null;
+  kind: "signal" | "forecast" | "risk" | "injection";
+  chart: ChartKind | null;
+  param: string;
+  param_label: string;
+  severity: EventSeverity;
+  title: string;
+  detail: string;
+  first_record: number;
+  last_record: number;
+  start: number | null;
+  end: number | null;
+  points: number;
+  status: "active" | "ended";
+  detected_at: string;
+  detected_record: number;
+  updated_at: string;
+  context: Record<string, unknown>;
+}
+export interface Timeline {
+  origin: "simulated" | "stored";
+  persistent: boolean;
+  total: number;
+  events: TimelineEvent[];
+  runs: { run_id: string; created_at: string; epoch_ms: number; rate: number }[];
+  run: string | null;
+}
 export interface Analysis {
+  generated_at: string;
+  trace: Trace;
+  timeline: Timeline;
   live: { sequence: number; anomaly: string | null } | null;
   dataset: { id: string; name: string; subtitle: string; outcome_label: string; source: string };
   filter: {

@@ -1,35 +1,10 @@
 "use client";
 
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import * as echarts from "echarts/core";
-import { LineChart, ScatterChart } from "echarts/charts";
-import {
-  AriaComponent,
-  DataZoomComponent,
-  GridComponent,
-  LegendComponent,
-  MarkAreaComponent,
-  MarkLineComponent,
-  TooltipComponent,
-  VisualMapPiecewiseComponent,
-} from "echarts/components";
-import { CanvasRenderer } from "echarts/renderers";
+import { echarts } from "./echarts-core";
 import type { EChartsOption } from "echarts";
 import type { Analysis, ChartKind } from "@/lib/types";
 
-echarts.use([
-  LineChart,
-  ScatterChart,
-  GridComponent,
-  TooltipComponent,
-  LegendComponent,
-  DataZoomComponent,
-  MarkLineComponent,
-  MarkAreaComponent,
-  AriaComponent,
-  VisualMapPiecewiseComponent,
-  CanvasRenderer,
-]);
 
 export interface EChartHandle {
   toPng: (background: string) => string | null;

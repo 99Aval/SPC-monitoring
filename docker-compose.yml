@@ -9,4 +9,7 @@ services:
       DATA_DIR: /data
     volumes:
       - ./Datasets:/data:ro
+      - solarspc-state:/state
     restart: unless-stopped
+volumes:
+  solarspc-state:

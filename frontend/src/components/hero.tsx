@@ -6,7 +6,7 @@ import { dateRange, int, num, pct, unitSuffix } from "@/lib/format";
 import type { Analysis, ChartKind, Severity } from "@/lib/types";
 import { EChart } from "./echart";
 import { Expand, ImageIcon, Table } from "./icons";
-import { OocBadge, useExports } from "./chart-card";
+import { OocBadge, Provenance, useExports } from "./chart-card";
 import { useTheme } from "./theme";
 import { cx, Facts, IconButton } from "./ui";
 
@@ -192,6 +192,7 @@ export function MainChart({ data, onExpand }: { data: Analysis; onExpand: (k: Ch
             <p className="mt-0.5 text-xs text-muted tabular-nums" title={range ? `Data window: ${range}` : undefined}>
               {s.param.label}{u} · every record in the window
             </p>
+            <Provenance kind={kind} data={data} />
           </div>
           <div className="flex items-center gap-1">
             <IconButton label="Download individuals chart as PNG" onClick={png}>

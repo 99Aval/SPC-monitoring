@@ -89,6 +89,13 @@ export function Refresh(props: P) {
   );
 }
 
+export function History(props: P) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 2.5v2.6h2.6M8 5v3.2l2 1.3" />
+    </svg>
+  );
+}
 export function Close(props: P) {
   return (
     <svg {...base} {...props}>
@@ -97,8 +104,14 @@ export function Close(props: P) {
   );
 }
 
-export function SeverityMark({ severity }: { severity: "high" | "medium" | "low" | "ok" }) {
+export function SeverityMark({ severity }: { severity: "high" | "medium" | "low" | "ok" | "info" }) {
   const common = { width: 14, height: 14, viewBox: "0 0 14 14", "aria-hidden": true as const };
+  if (severity === "info")
+    return (
+      <svg {...common}>
+        <rect x="2.5" y="2.5" width="9" height="9" rx="2" fill="none" stroke="var(--series-2)" strokeWidth="2" />
+      </svg>
+    );
   if (severity === "high")
     return (
       <svg {...common}>

@@ -173,7 +173,7 @@ Training happens on first use and the server caches the result. Each refresh sup
 
 ## 6. From forecast to warning
 
-The Individuals chart centers on the current window mean. Ordinarily it estimates σ as the average absolute change between consecutive readings divided by 1.128. When lag-one autocorrelation exceeds 0.8, consecutive changes can be tiny despite a broad range. The code then uses the overall sample standard deviation. This threshold serves a different purpose from the forecaster's 0.5 threshold.
+The Individuals chart centers on the current window mean. Ordinarily it estimates σ as the average absolute change between consecutive readings divided by 1.128. When lag-one autocorrelation exceeds 0.8, consecutive changes can be tiny despite a broad range. The code then uses the overall sample standard deviation. Above the same threshold, X̄, EWMA and CUSUM limits are widened by AR(1) variance factors, so ordinary wander on the printed PV line does not read as an excursion. This threshold serves a different purpose from the forecaster's 0.5 threshold.
 
 ```text
 UCL = mean + 3σ                     LCL = mean − 3σ

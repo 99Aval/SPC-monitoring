@@ -19,11 +19,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH" \
     DATA_DIR=/data \
-    WEB_DIR=/app/app/web
+    WEB_DIR=/app/app/web \
+    STATE_DIR=/state
 
 COPY --from=dependencies /app/.venv ./.venv
 COPY app ./app
 COPY --from=web /web/out ./app/web
+RUN mkdir /state && chown 10001:10001 /state
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \

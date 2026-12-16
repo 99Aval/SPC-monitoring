@@ -67,7 +67,7 @@ DATASETS: dict[str, dict] = {
         "path": ROLL_TO_ROLL,
         "time": None,
         "groups": None,
-        "outcome": {"column": "outlier", "label": "outlier"},
+        "outcome": {"column": "outlier", "label": "flagged print"},
         "params": [
             {"key": "T_heater1_Electrode", "label": "Electrode heater temperature", "unit": "°C"},
             {"key": "T_air_Electrode", "label": "Electrode air temperature", "unit": "°C"},
@@ -142,6 +142,8 @@ def get_frame(dataset_id: str) -> pd.DataFrame:
         raise FileNotFoundError(f"dataset file not found: {path}")
 
     df = pd.read_csv(path)
+    # 1-based data row in the source file, kept through sorting so every record stays traceable.
+    df["_row"] = range(1, len(df) + 1)
     if cfg["time"]:
         df[cfg["time"]] = pd.to_datetime(df[cfg["time"]], errors="coerce")
         df = df.dropna(subset=[cfg["time"]]).sort_values(cfg["time"])

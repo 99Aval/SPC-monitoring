@@ -66,6 +66,19 @@ def lag1_autocorr(values: list[float]) -> float:
     return sum((values[i] - mu) * (values[i - 1] - mu) for i in range(1, n)) / den
 
 
+AR_MIN_POINTS = 100  # below this a single step change dominates rho, so keep textbook limits
+def persistent(rho: float, n: int) -> bool:
+    return rho > AUTOCORR_LIMIT and n >= AR_MIN_POINTS
+def mean_variance_factor(rho: float, n: int) -> float:
+    """Var(mean of n consecutive AR(1) readings) / sigma^2. Equals 1/n for independent readings."""
+    return (1 + 2 * sum((1 - k / n) * rho**k for k in range(1, n))) / n
+def ewma_variance_factor(rho: float, lam: float) -> float:
+    """Asymptotic EWMA variance inflation for an AR(1) process, relative to independent readings."""
+    phi = (1 - lam) * rho
+    return (1 + phi) / (1 - phi)
+def long_run_sd_factor(rho: float) -> float:
+    """Long-run standard deviation of AR(1) readings, relative to the marginal standard deviation."""
+    return math.sqrt((1 + rho) / (1 - rho)) if rho < 1 else 1e6
 def xbar_r(values: list[float], subgroup: int = 5) -> dict:
     """X-bar and R charts for consecutive rational subgroups."""
     if subgroup not in XBAR_R_CONSTANTS:
@@ -83,8 +96,9 @@ def xbar_r(values: list[float], subgroup: int = 5) -> dict:
 
     rho = lag1_autocorr(values)
     if rho > AUTOCORR_LIMIT:
-        # Within-subgroup range is ~0 on smooth, autocorrelated data; use overall sigma.
-        half = 3 * _std(values) / math.sqrt(subgroup)
+        # Within-subgroup range is ~0 on smooth, autocorrelated data. Use overall sigma and the
+        # variance of a mean of consecutive correlated readings, not sigma / sqrt(n).
+        half = 3 * _std(values) * math.sqrt(mean_variance_factor(rho, subgroup) if persistent(rho, len(values)) else 1 / subgroup)
         sigma_method = "overall"
     else:
         half = a2 * r_center
@@ -200,12 +214,15 @@ def ewma(values: list[float], lam: float = 0.2, limit: float = 3.0) -> dict:
     """EWMA chart with time-varying control limits."""
     center = _mean(values)
     sigma = _std(values)
+    rho = lag1_autocorr(values)
+    # Independent-reading limits flag ordinary wander on persistent signals, so widen them by the AR(1) factor.
+    inflation = ewma_variance_factor(rho, lam) if persistent(rho, len(values)) else 1.0
     points = []
     z = center
     for i, value in enumerate(values, start=1):
         z = lam * value + (1 - lam) * z
         spread = limit * sigma * math.sqrt(
-            lam / (2 - lam) * (1 - (1 - lam) ** (2 * i))
+            inflation * lam / (2 - lam) * (1 - (1 - lam) ** (2 * i))
         )
         points.append(
             {
@@ -222,6 +239,8 @@ def ewma(values: list[float], lam: float = 0.2, limit: float = 3.0) -> dict:
         "center": _r(center),
         "lambda": lam,
         "sigma": _r(sigma),
+        "autocorr": _r(rho),
+        "inflation": _r(inflation),
     }
 
 
@@ -232,6 +251,10 @@ def cusum(values: list[float], k: float = 0.5, h: float = 5.0) -> dict:
     if sigma == 0:
         sigma = 1.0
 
+    rho = lag1_autocorr(values)
+    # On persistent signals, standardise by the long-run spread so k and h keep their usual meaning.
+    scale = long_run_sd_factor(rho) if persistent(rho, len(values)) else 1.0
+    sigma *= scale
     plus = minus = 0.0
     points = []
     for i, value in enumerate(values, start=1):
@@ -254,6 +277,8 @@ def cusum(values: list[float], k: float = 0.5, h: float = 5.0) -> dict:
         "h": h,
         "target": _r(center),
         "sigma": _r(sigma),
+        "autocorr": _r(rho),
+        "scale": _r(scale),
     }
 
 

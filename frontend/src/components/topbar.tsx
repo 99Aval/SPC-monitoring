@@ -2,7 +2,7 @@
 
 import type { AnalyzeQuery } from "@/lib/api";
 import type { DatasetMeta } from "@/lib/types";
-import { CellMark, Moon, Present, Refresh, Sun } from "./icons";
+import { CellMark, History, Moon, Present, Refresh, Sun } from "./icons";
 import { useTheme } from "./theme";
 import { cx, IconButton, Select } from "./ui";
 
@@ -26,6 +26,9 @@ interface Props {
   canInject: boolean;
   onToggle: () => void;
   onInject: () => void;
+  onNewRun: () => void;
+  timeline: { total: number; active: number; open: boolean } | null;
+  onTimeline: () => void;
   onDataset: (id: string) => void;
   onChange: (patch: Partial<AnalyzeQuery>) => void;
   onRefresh: () => void;
@@ -44,6 +47,9 @@ export function Topbar({
   canInject,
   onToggle,
   onInject,
+  onNewRun,
+  timeline,
+  onTimeline,
   onDataset,
   onChange,
   onRefresh,
@@ -110,6 +116,17 @@ export function Topbar({
               {anomaly ? `Simulating · ${meta?.params.find((p) => p.key === anomaly)?.label ?? anomaly}` : "Simulate anomaly"}
             </button>
           )}
+          {live && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={onNewRun}
+              title="Start a fresh simulated stream. The timeline keeps the earlier runs."
+              className="h-8 rounded-full border border-line px-3 text-[13px] text-ink-2 hover:border-line-strong hover:text-ink disabled:opacity-60"
+            >
+              New run
+            </button>
+          )}
         </div>
 
         <div className="ml-auto flex items-center gap-1.5">
@@ -117,6 +134,34 @@ export function Topbar({
             <span className={cx("size-1.5 rounded-full", loading ? "animate-pulse bg-warn" : "bg-series")} aria-hidden />
             {loading ? "Updating…" : updated ? `Updated ${updated}` : "Ready"}
           </span>
+          {timeline && (
+            <button
+              type="button"
+              onClick={onTimeline}
+              aria-haspopup="dialog"
+              aria-expanded={timeline.open}
+              title="Anomaly timeline: every detection with its time and records"
+              className={cx(
+                "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors",
+                timeline.open ? "bg-series/10 text-ink ring-1 ring-inset ring-series/30" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
+              )}
+            >
+              <History />
+              Timeline
+              {timeline.total > 0 && (
+                <span
+                  className={cx(
+                    "inline-flex h-[18px] min-w-[18px] items-center justify-center gap-1 rounded-full px-1.5 text-[11px] font-medium tabular-nums",
+                    timeline.active ? "bg-ooc/15 text-ooc" : "bg-surface-2 text-muted",
+                  )}
+                  aria-label={timeline.active ? `${timeline.active} active of ${timeline.total} events` : `${timeline.total} events`}
+                >
+                  {timeline.active > 0 && <span className="size-1.5 animate-pulse rounded-full bg-current" aria-hidden />}
+                  {timeline.active || timeline.total}
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onPresent}

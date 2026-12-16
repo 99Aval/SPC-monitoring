@@ -30,11 +30,11 @@ The code estimates lag-one autocorrelation as ρ₁ = Σᵢ₌₂ᴺ(xᵢ−μ)(
 | --- | --- | --- |
 | Individuals | xᵢ and μ | μ ± 3σ̂, where σ̂ = MR̄/1.128. For ρ₁ > 0.8, use the overall sample s. |
 | Moving Range | MRᵢ = abs(xᵢ−xᵢ₋₁), starting with the second observation. Centre is mean MR̄. | LCL = 0 and UCL = 3.267 MR̄. |
-| Subgroup mean X̄ | Group mean mⱼ = Σx/m. Centre X̿ is the mean of group means. | X̿ ± A₂R̄. For ρ₁ > 0.8, use X̿ ± 3s/√m. |
+| Subgroup mean X̄ | Group mean mⱼ = Σx/m. Centre X̿ is the mean of group means. | X̿ ± A₂R̄. For ρ₁ > 0.8, use X̿ ± 3s√(c/m), where c = 1 + 2Σₖ₌₁ᵐ⁻¹(1−k/m)ρ₁ᵏ is the AR(1) variance factor for a mean of m consecutive readings. Windows under 100 readings use c = 1. |
 | Subgroup range R | Rⱼ = max(x)−min(x) within group j. Centre R̄ is the mean of those ranges. | LCL = D₃R̄ and UCL = D₄R̄. |
 | Subgroup standard deviation S | Sⱼ = √[Σ(x−mⱼ)²/(m−1)]. Centre S̄ is the mean of the group standard deviations. | LCL = B₃S̄ and UCL = B₄S̄. |
-| EWMA | E₀ = μ and Eᵢ = 0.2 xᵢ + 0.8 Eᵢ₋₁. Centre is μ. | μ ± 3s√[(0.2/1.8)(1−0.8²ⁱ)]. |
-| CUSUM | zᵢ = (xᵢ−μ)/s, using 1 for s if it is zero. Initialize C⁺ and C⁻ at 0. Each step updates C⁺ = max(0, previous C⁺+zᵢ−0.5) and C⁻ = max(0, previous C⁻−zᵢ−0.5). Plot C⁺ above zero and −C⁻ below it. | Signal when either nonnegative accumulator exceeds h = 5. Plot thresholds +5 and −5. |
+| EWMA | E₀ = μ and Eᵢ = 0.2 xᵢ + 0.8 Eᵢ₋₁. Centre is μ. | μ ± 3s√[f(0.2/1.8)(1−0.8²ⁱ)], where f = 1 for ρ₁ ≤ 0.8 or fewer than 100 readings and f = (1+0.8ρ₁)/(1−0.8ρ₁) otherwise, the asymptotic AR(1) inflation of EWMA variance. |
+| CUSUM | zᵢ = (xᵢ−μ)/s′, using 1 for s if it is zero. s′ = s for ρ₁ ≤ 0.8 or fewer than 100 readings and s′ = s√[(1+ρ₁)/(1−ρ₁)], the AR(1) long-run standard deviation, otherwise. Initialize C⁺ and C⁻ at 0. Each step updates C⁺ = max(0, previous C⁺+zᵢ−0.5) and C⁻ = max(0, previous C⁻−zᵢ−0.5). Plot C⁺ above zero and −C⁻ below it. | Signal when either nonnegative accumulator exceeds h = 5. Plot thresholds +5 and −5. |
 | p chart | Bin fraction pⱼ = dⱼ/nⱼ. Centre p̄ = Σdⱼ/Σnⱼ. Axes and alerts show percentages. CSV uses fractions. | p̄ ± 3√[p̄(1−p̄)/nⱼ], clipped to [0,1]. |
 
 The three subgroup charts use non-overlapping groups of size m and drop an incomplete final subgroup. The p chart includes a partial final bin and uses its actual size in its limits. Stored bin sizes are 200 for cells and 500 for printed PV. Both live lines use 25. If every flag is zero or every flag is one, the p limits coincide with the centre.

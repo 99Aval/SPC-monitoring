@@ -4,6 +4,8 @@ import { useMemo, useRef } from "react";
 import { buildChart, CHARTS, limitFacts, oocCount, toCsv } from "@/lib/charts";
 import type { Analysis, ChartKind } from "@/lib/types";
 import { int } from "@/lib/format";
+import { coverage, generatedLabel } from "@/lib/stamps";
+import { withCaption } from "@/lib/png";
 import { EChart, type EChartHandle } from "./echart";
 import { Expand, ImageIcon, Table } from "./icons";
 import { useTheme } from "./theme";
@@ -18,9 +20,21 @@ export function useExports(kind: ChartKind, data: Analysis) {
   const { palette } = useTheme();
   return {
     chart,
-    png: () => {
-      const url = chart.current?.toPng(palette?.surface ?? "#ffffff");
-      if (url) download(`${slug(data, kind)}.png`, url);
+    png: async () => {
+      const background = palette?.surface ?? "#ffffff";
+      const url = chart.current?.toPng(background);
+      if (!url) return;
+      const cover = coverage(kind, data);
+      const captioned = await withCaption(
+        url,
+        [
+          `${CHARTS[kind].title} · ${data.filter.param_label} · ${data.dataset.name}${data.filter.group !== "All" ? ` · ${data.filter.group}` : ""}`,
+          cover.line,
+          `${data.trace.origin === "simulated" ? "Simulated records" : "Stored records"} · computed ${generatedLabel(data)}`,
+        ],
+        { background, ink: palette?.ink ?? "#181824", muted: palette?.muted ?? "#61617a" },
+      );
+      download(`${slug(data, kind)}.png`, captioned);
     },
     csv: () => {
       const blob = new Blob([toCsv(kind, data)], { type: "text/csv" });
@@ -31,6 +45,14 @@ export function useExports(kind: ChartKind, data: Analysis) {
   };
 }
 
+export function Provenance({ kind, data, className }: { kind: ChartKind; data: Analysis; className?: string }) {
+  const cover = coverage(kind, data);
+  return (
+    <p className={cx("text-[11px] text-muted tabular-nums", className)} title={cover.title}>
+      {cover.line}
+    </p>
+  );
+}
 export function OocBadge({ kind, data }: { kind: ChartKind; data: Analysis }) {
   const count = oocCount(kind, data);
   if (!count) return null;
@@ -72,6 +94,7 @@ export function ChartCard({
             {spec.title}
           </h3>
           <span className="sr-only">{spec.watches}</span>
+          <Provenance kind={kind} data={data} className="mt-0.5" />
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <div className="flex items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">

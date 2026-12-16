@@ -85,3 +85,8 @@ uv run --locked python -m benchmarks
 | `POST /api/datasets/{id}/live` | Same filters plus a session UUID and optional inject=true query parameter |
 
 Use `cell-line` or `roll-to-roll` as the line ID. Live responses include a sequence number and the parameter under simulation, if any. Returning to stored mode ends browser polling.
+
+## Anomaly history
+
+The **Anomaly timeline** lists control-chart episodes, forecast warnings, scenario risk and injected excursions with timestamps and record ids. Simulated detections are saved to SQLite in `state/solarspc.sqlite3` (`STATE_DIR`, a named volume in Docker), so they survive a page refresh and a server restart. The browser also remembers the live stream and chart tab. Stored-data episodes are recomputed from the CSV for the selected window. Every chart shows its time and record range, tooltips show the timestamp and record id, and PNG and CSV exports include them. Printed PV has no timestamps in the CSV, so stored records are identified by CSV row.
+

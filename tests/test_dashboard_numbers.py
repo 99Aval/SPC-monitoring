@@ -57,19 +57,22 @@ def test_dashboard_numeric_contract(line, mode, subgroup):
     means, ranges, stds = groups.mean(1), np.ptp(groups, axis=1), groups.std(1, ddof=1)
     a, d3, d4, b3, b4 = {2: (1.880, 0, 3.267, 0, 3.267), 5: (.577, 0, 2.114, 0, 2.089),
                           10: (.308, .223, 1.777, .284, 1.716)}[subgroup]
-    half = 3*s/np.sqrt(subgroup) if rho > .8 else a*ranges.mean()
+    corr = 1 + 2*sum((1-j/subgroup)*rho**j for j in range(1, subgroup))
+    half = 3*s*np.sqrt(corr/subgroup) if rho > .8 and n >= 100 else 3*s/np.sqrt(subgroup) if rho > .8 else a*ranges.mean()
     check_limits("xbar", means, means.mean(), means.mean()-half, means.mean()+half)
     check_limits("r", ranges, ranges.mean(), d3*ranges.mean(), d4*ranges.mean())
     check_limits("s", stds, stds.mean(), b3*stds.mean(), b4*stds.mean())
 
     k = np.arange(1, n+1)
-    half = s*np.sqrt(1-.8**(2*k))
+    inflation = (1+.8*rho)/(1-.8*rho) if rho > .8 and n >= 100 else 1
+    half = s*np.sqrt(inflation*(1-.8**(2*k)))
+    cs = s*np.sqrt((1+rho)/(1-rho)) if rho > .8 and n >= 100 else s
     ewma, plus, minus = [], [], []
     e, cp, cm = m, 0, 0
     for v in x:
         e = .2*v + .8*e
-        cp = max(0, cp+(v-m)/s-.5)
-        cm = max(0, cm-(v-m)/s-.5)
+        cp = max(0, cp+(v-m)/cs-.5)
+        cm = max(0, cm-(v-m)/cs-.5)
         ewma.append(e)
         plus.append(cp)
         minus.append(cm)
