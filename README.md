@@ -1,6 +1,6 @@
 # SolarSPC-ML
 
-University demonstration of Statistical Process Control (SPC) and 20-record process forecasting. Read [ML.md](ML.md) for a presentation walkthrough, a worked early-warning example, model design and measured limitations.
+University demonstration of Statistical Process Control (SPC) and 20-record process forecasting. Read [ML.md](ML.md) for the presentation walkthrough and early-warning example. See the [technical report](TECHNICAL_REPORT.md) for the control limits, health score, risk formulas and verification scope.
 
 ## Quick start with Docker
 
@@ -47,7 +47,7 @@ The multi-stage build uses Bun and Next.js to export the dashboard and uv to ins
 3. Switch to **Simulated live**. The backend generates two readings per second after a 600-record warm-up. The first request for a model can take a few seconds.
 4. Click **Simulate anomaly**. Watch **Forecast** and **Needs attention** as the parameter rises and recovers over 36 seconds. A warning depends on observed readings and can be missed. A forecast crossing describes possible process drift. Physical defects require separate inspection evidence.
 
-Cell records use the semiconductor quality-control CSV and its defect flag. Printed PV uses `dataset_1.csv` and the outlier label as a quality proxy. No factory sensors are connected. The separate logistic regression panel estimates recent label risk.
+Cell records use the semiconductor quality-control CSV and its defect flag. Printed PV uses `dataset_1.csv` and the outlier label as a quality proxy. No factory sensors are connected. The separate risk panel estimates recent label risk in stored mode and reports expected scenario outcomes over the next 30 records in live mode.
 
 ## Local development
 

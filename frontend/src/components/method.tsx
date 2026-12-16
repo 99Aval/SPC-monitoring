@@ -55,7 +55,7 @@ export function Method({ meta }: { meta: DatasetMeta | undefined }) {
               <h3 className="text-sm font-semibold">{meta.name}</h3>
               <p className="mt-1 text-ink-2">{meta.description}</p>
               <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5">
-                <dt className="text-muted">Records</dt>
+                <dt className="text-muted">Source records</dt>
                 <dd className="tabular-nums">{int(meta.rows)}</dd>
                 <dt className="text-muted">Outcome</dt>
                 <dd>{meta.outcome_label}</dd>
@@ -69,15 +69,15 @@ export function Method({ meta }: { meta: DatasetMeta | undefined }) {
           <div>
             <h3 className="text-sm font-semibold">Risk model</h3>
             <p className="mt-1 text-ink-2">
-              Standardised logistic regression, trained on the first 75% of the window in time order and tested on the last 25%.
-              Risk compares the latest 30 records with the window&apos;s own defect rate: low below 1.25×, elevated below 2×, high
-              above that.
+              Stored data uses logistic regression with a chronological split, usually 75/25, and averages the latest 30 scores.
+              Live risk uses the simulator schedule and source outcome rate over the next 30 records. Risk is elevated from 1.25×
+              baseline and high from 2×.
             </p>
           </div>
           <div>
             <h3 className="text-sm font-semibold">Process health</h3>
             <p className="mt-1 text-ink-2">
-              100 × (1 − 0.8 × defect rate) × (1 − 0.5 × share of points outside limits across eight charts). A live EWMA or
+              100 × (1 − 0.8 × defect rate) × (1 − 0.5 × share of points outside limits across eight charts). An EWMA or
               CUSUM signal on the latest record takes off 10 points each. Excellent from 85, stable from 70, watch from 50.
             </p>
           </div>

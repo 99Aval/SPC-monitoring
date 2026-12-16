@@ -14,6 +14,9 @@ RATE = 2
 WARMUP = 600
 CAPACITY = 20000
 DURATION = 72
+FAILURE_START = 26
+FAILURE_END = 56
+RISK_HORIZON = 30
 
 
 def persistence(dataset_id):
@@ -79,7 +82,7 @@ class Simulation:
             start, param = self.event
             age = ticks - start
             readings[:, self.columns.index(param)] += 6 * drift(age, 32, 20, 20)
-            flags[(age >= 26) & (age <= 56)] = 1
+            flags[(age >= FAILURE_START) & (age <= FAILURE_END)] = 1
             if age[-1] >= DURATION:
                 self.event = None
 
@@ -100,10 +103,28 @@ class Simulation:
                 self.append(min(pending, CAPACITY))
             if inject and not self.event:
                 self.event = self.count, param
+            baseline = float((self.flags > 0).mean())
+            first = self.count - self.event[0] + 1 if self.event else None
+            forced = 0 if first is None else max(
+                0, min(first + RISK_HORIZON - 1, FAILURE_END) - max(first, FAILURE_START) + 1
+            )
+            risk = (forced + (RISK_HORIZON - forced) * baseline) / RISK_HORIZON
+            prediction = {
+                "available": True,
+                "outcome": self.cfg["outcome"]["label"],
+                "risk": risk,
+                "risk_pct": round(100 * risk, 1),
+                "base_rate": baseline,
+                "mode": "scenario",
+                "horizon": RISK_HORIZON,
+                "forced_records": forced,
+                "recommendation": "Review the simulated measurements and control charts.",
+                "note": "Uses the scenario schedule and source outcome rate. The separate ML forecast uses observed measurements.",
+            }
             return self.frame.tail(window).reset_index(drop=True), {
                 "sequence": self.count,
                 "anomaly": self.event[1] if self.event else None,
-            }
+            }, prediction
 
     def trend(self, values, param):
         index = self.columns.index(param)

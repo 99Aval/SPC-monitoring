@@ -11,7 +11,7 @@ import { useTheme } from "./theme";
 import { cx, Facts, IconButton } from "./ui";
 
 const STATUS: Record<Severity, { label: string; cls: string }> = {
-  high: { label: "Out of control", cls: "border-ooc/40 bg-ooc/10 text-ooc" },
+  high: { label: "High alert", cls: "border-ooc/40 bg-ooc/10 text-ooc" },
   medium: { label: "Needs attention", cls: "border-warn/40 bg-warn/10 text-warn" },
   low: { label: "Drifting", cls: "border-line bg-surface-2 text-ink-2" },
   ok: { label: "No active signals", cls: "border-ok/30 bg-ok/10 text-ok" },
@@ -81,7 +81,7 @@ export function Overview({ data }: { data: Analysis }) {
       sub: `${s.health_label} · target 85`,
       tone: healthTone(s.health).text,
       meter: true,
-      title: "100 × (1 − 0.8 × defect rate) × (1 − 0.5 × share outside limits), less 10 points per live EWMA or CUSUM signal.",
+      title: "100 × (1 − 0.8 × defect rate) × (1 − 0.5 × share outside limits), less 10 points per latest EWMA or CUSUM signal.",
     },
     {
       label: "Outside limits",
@@ -91,9 +91,9 @@ export function Overview({ data }: { data: Analysis }) {
     },
     {
       label: "Latest value",
-      value: num(s.param.latest, 2),
+      value: num(s.param.latest, 4),
       suffix: u,
-      sub: `mean ${num(s.param.mean, 2)}${u}`,
+      sub: `mean ${num(s.param.mean, 4)}${u}`,
       title: "Most recent record of the monitored parameter, against the window mean.",
     },
     {
@@ -104,11 +104,13 @@ export function Overview({ data }: { data: Analysis }) {
     },
     pr.available
       ? {
-          label: "Predicted risk",
+          label: pr.mode === "scenario" ? "Simulated risk" : "Predicted risk",
           value: `${num(pr.risk_pct, 1)}%`,
-          sub: `${pr.level ?? "Low"} · ${num(riskRatio ?? 1, 2)}× baseline`,
+          sub: `${pr.level ?? "Low"} · ${riskRatio === null ? "zero baseline" : `${num(riskRatio, 2)}× baseline`}`,
           tone: pr.level === "High" ? "text-ooc" : pr.level === "Elevated" ? "text-warn" : undefined,
-          title: "Mean predicted outcome probability over the latest 30 records, against the window baseline.",
+          title: pr.mode === "scenario"
+            ? `Scenario outcome probability over the next ${pr.horizon} records, against the source baseline.`
+            : "Mean predicted outcome probability over the latest 30 records, against the window baseline.",
         }
       : {
           label: "Predicted risk",

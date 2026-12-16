@@ -23,7 +23,7 @@ export const CHARTS: Record<ChartKind, ChartSpec> = {
     kind: "individuals",
     title: "Individuals (I)",
     watches: "Every record of the monitored parameter against ±3σ limits.",
-    formula: "x̄ ± 3 · MR̄ / 1.128",
+    formula: "x̄ ± 3σ̂, with σ̂ = MR̄ / 1.128 or overall s when ρ₁ > 0.8",
     read: "A single point outside the band is a special-cause signal. Look for the record and the shift it came from.",
   },
   moving_range: {
@@ -37,7 +37,7 @@ export const CHARTS: Record<ChartKind, ChartSpec> = {
     kind: "xbar",
     title: "Subgroup means (X̄)",
     watches: "Means of consecutive subgroups, sensitive to shifts in the process centre.",
-    formula: "X̿ ± A₂ · R̄",
+    formula: "X̿ ± A₂ · R̄, or X̿ ± 3s / √n when ρ₁ > 0.8",
     read: "Points outside limits mean the process centre has moved. Several in a row on one side point to sustained drift.",
   },
   r: {
@@ -59,28 +59,28 @@ export const CHARTS: Record<ChartKind, ChartSpec> = {
     title: "EWMA",
     watches: "Exponentially weighted mean, λ = 0.2. Detects small sustained shifts early.",
     formula: "x̄ ± 3σ · √(λ/(2−λ) · (1−(1−λ)²ⁱ))",
-    read: "Crossing a limit means a small, persistent shift has built up. This usually fires before the X̄ chart does.",
+    read: "Crossing a limit means a small, persistent shift has built up. Its timing depends on the observed series.",
   },
   cusum: {
     kind: "cusum",
     title: "CUSUM",
     watches: "Two-sided tabular CUSUM on standardised values, k = 0.5, h = 5.",
     formula: "C⁺ = max(0, C⁺ + z − k), C⁻ = max(0, C⁻ − z − k)",
-    read: "C⁺ above h means the process runs high; C⁻ below −h means it runs low. The slope shows when the drift started.",
+    read: "C⁺ above h means the process runs high; C⁻ below −h means it runs low. Both plotted series use standardised units.",
   },
   pchart: {
     kind: "pchart",
     title: "Defective proportion (p)",
     watches: "Share of defective records per bin against binomial limits.",
-    formula: "p̄ ± 3 · √(p̄(1−p̄) / nᵢ)",
-    read: "A bin above the UCL had more defects than chance explains. Match its time window with shift and maintenance logs.",
+    formula: "p̄ ± 3 · √(p̄(1−p̄) / nᵢ), clipped to [0, 1]",
+    read: "A bin above the UCL exceeds the estimated upper control limit. Match its time window with shift and maintenance logs.",
   },
   trend: {
     kind: "trend",
     title: "Trend and 20-record forecast",
-    watches: "Linear fit over the window and a separate 20-record ensemble forecast with a nominal 95% error band.",
-    formula: "Extra Trees, ridge, last value and mean · ± 95th percentile of absolute calibration errors at each horizon",
-    read: "A steep slope on a stable chart is an early warning: the process is still in limits but heading out of them.",
+    watches: "Linear fit over the window and a 20-record forecast with a nominal 95% error band.",
+    formula: "Ensemble ± horizon-specific calibration error. For constant or short histories, linear projection ± 1.96 residual standard deviations.",
+    read: "The fitted slope describes the observed window. The yellow line estimates future readings.",
   },
 };
 
@@ -148,7 +148,7 @@ function base(o: BuildOptions, categories: (string | number)[], legend: string[]
           .map((it) => {
             const v = Array.isArray(it.value) ? it.value[1] : it.value;
             if (v === null || v === undefined || v === "-") return "";
-            const shown = it.seriesName === "C⁻" ? Math.abs(Number(v)) : Number(v);
+            const shown = Number(v);
             return `<div style="display:flex;gap:16px;justify-content:space-between"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${it.color};margin-right:6px"></span>${it.seriesName}</span><b style="font-variant-numeric:tabular-nums">${num(shown, digits)}</b></div>`;
           })
           .filter(Boolean)
@@ -273,6 +273,7 @@ function varyingBand(p: Palette, lower: number[], upper: number[], stack: string
   return [
     lineSeries("_lower", lower, p.limit, {
       stack,
+      stackStrategy: "all",
       lineStyle: { color: p.limit, width: 1, type: [5, 4] },
       sampling: undefined,
       z: 1,
@@ -283,6 +284,7 @@ function varyingBand(p: Palette, lower: number[], upper: number[], stack: string
       p.limit,
       {
         stack,
+        stackStrategy: "all",
         lineStyle: { width: 0, opacity: 0 },
         areaStyle: { color: p.band, opacity: 1 },
         sampling: undefined,
@@ -432,9 +434,9 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
 
     case "pchart": {
       const chart = c.pchart;
-      const values = chart.points.map((pt) => +(pt.p * 100).toFixed(3));
-      const lower = chart.points.map((pt) => +(pt.lcl * 100).toFixed(3));
-      const upper = chart.points.map((pt) => +(pt.ucl * 100).toFixed(3));
+      const values = chart.points.map((pt) => pt.p * 100);
+      const lower = chart.points.map((pt) => pt.lcl * 100);
+      const upper = chart.points.map((pt) => pt.ucl * 100);
       const option = base(o, chart.points.map((pt) => pt.label), [], 2);
       (option.yAxis as Record<string, unknown>).axisLabel = {
         color: p.muted,
@@ -449,7 +451,7 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
           sampling: undefined,
           lineStyle: { color: p.warn, width: 1.6 },
           itemStyle: { color: p.warn, borderColor: p.surface, borderWidth: 1 },
-          markLine: limitMarks(p, [{ name: "p̄", value: +(chart.center * 100).toFixed(3), center: true }], 2),
+          markLine: limitMarks(p, [{ name: "p̄", value: chart.center * 100, center: true }], 2),
         }),
         ...oocSeries(
           chart.points.flatMap((pt, idx) => (pt.ooc ? [[idx, values[idx]] as [number, number]] : [])),
@@ -493,6 +495,7 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
         }),
         lineSeries("_flo", before(chart.forecast.map((f) => f.lcl)), p.warn, {
           stack: "fband",
+          stackStrategy: "all",
           lineStyle: { width: 0, opacity: 0 },
           sampling: undefined,
         }),
@@ -502,6 +505,7 @@ export function buildChart(kind: ChartKind, data: Analysis, o: BuildOptions): EC
           p.warn,
           {
             stack: "fband",
+            stackStrategy: "all",
             lineStyle: { width: 0, opacity: 0 },
             areaStyle: { color: p.warn, opacity: 0.16 },
             sampling: undefined,
@@ -575,7 +579,7 @@ export function limitFacts(kind: ChartKind, data: Analysis): Fact[] {
       ];
     case "pchart":
       return [
-        { k: "Bins", v: `${c.pchart.points.length} × ${c.pchart.bin_size}` },
+        { k: "Bins", v: `${c.pchart.points.length} · up to ${c.pchart.bin_size} records each` },
         { k: "p̄", v: pct(c.pchart.center, 2) },
       ];
     case "trend": {
@@ -583,7 +587,7 @@ export function limitFacts(kind: ChartKind, data: Analysis): Fact[] {
       return [
         { k: "Slope", v: `${signed(c.trend.slope_pct, 3)}% per record` },
         { k: `At +${c.trend.horizon}`, v: `${num(last?.value, 3)}${u}` },
-        { k: "95% band", v: `±${num(last ? (last.ucl - last.lcl) / 2 : 0, 3)}` },
+        { k: "95% band", v: `±${num(last ? (last.ucl - last.lcl) / 2 : 0, 3)}${u} at +${c.trend.horizon}` },
       ];
     }
   }

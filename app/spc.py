@@ -275,19 +275,19 @@ def p_chart(flags: list[int], bin_size: int = 200, labels: list[str] | None = No
             {
                 "i": i + 1,
                 "label": labels[i] if labels and i < len(labels) else f"Bin {i + 1}",
-                "p": _r(p),
+                "p": p,
                 "n": n,
                 "defects": sum(group),
-                "center": _r(pbar),
-                "ucl": _r(ucl),
-                "lcl": _r(lcl),
+                "center": pbar,
+                "ucl": ucl,
+                "lcl": lcl,
                 "ooc": p > ucl or p < lcl,
             }
         )
 
     return {
         "points": points,
-        "center": _r(pbar),
+        "center": pbar,
         "bin_size": bin_size,
         "total_defects": int(sum(flags)),
         "total_units": total,

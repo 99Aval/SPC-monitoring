@@ -100,6 +100,9 @@ export interface Driver {
 }
 
 export interface Prediction {
+  mode?: "scenario";
+  horizon?: number;
+  forced_records?: number;
   available: boolean;
   outcome: string;
   reason?: string;

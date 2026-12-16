@@ -111,7 +111,7 @@ def build_analysis(dataset_id, param, group, window, subgroup, session=None, inj
     live_info = None
     if session:
         stream = simulation.session(session, dataset_id, group or None)
-        df, live_info = stream.snapshot(param, window, inject)
+        df, live_info, prediction = stream.snapshot(param, window, inject)
         meta["rows"] = min(live_info["sequence"], simulation.CAPACITY)
     else:
         df = datasets.filter_frame(dataset_id, group, window)
@@ -142,11 +142,10 @@ def build_analysis(dataset_id, param, group, window, subgroup, session=None, inj
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    prediction = model.predict_risk(working, cfg)
-
-    if stream and prediction["available"]:
-        prediction["note"] = "Simulation only. " + prediction["note"]
-        prediction["recommendation"] = "Review the simulated measurements and control charts."
+    if stream:
+        prediction["level"] = model.risk_level(prediction["risk"], prediction["base_rate"])
+    else:
+        prediction = model.predict_risk(working, cfg)
 
     defects = int(sum(outcomes))
     defect_rate = defects / len(outcomes)
@@ -197,7 +196,7 @@ def build_analysis(dataset_id, param, group, window, subgroup, session=None, inj
                 "severity": "medium",
                 "title": f"{cfg['outcome']['label'].capitalize()} proportion out of control",
                 "detail": f"Last bin {p_last['defects']}/{p_last['n']} = {p_last['p'] * 100:.1f}% "
-                f"against UCL {p_last['ucl'] * 100:.1f}%.",
+                f"outside [{p_last['lcl'] * 100:.1f}%, {p_last['ucl'] * 100:.1f}%].",
             }
         )
     recent = charts["xbar"]["points"][-10:]
@@ -213,16 +212,16 @@ def build_analysis(dataset_id, param, group, window, subgroup, session=None, inj
     if prediction.get("available"):
         level = prediction["level"]
         detail = (
-            f"Model risk {prediction['risk_pct']}% against a "
+            f"{prediction['risk_pct']}% expected outcome rate against a "
             f"{prediction['base_rate'] * 100:.1f}% baseline."
         )
         if level == "High":
             alerts.append(
-                {"severity": "high", "title": f"High predicted {prediction['outcome']} risk", "detail": detail}
+                {"severity": "high", "title": f"High {'simulated' if stream else 'predicted'} {prediction['outcome']} risk", "detail": detail}
             )
         elif level == "Elevated":
             alerts.append(
-                {"severity": "medium", "title": f"Elevated predicted {prediction['outcome']} risk", "detail": detail}
+                {"severity": "medium", "title": f"Elevated {'simulated' if stream else 'predicted'} {prediction['outcome']} risk", "detail": detail}
             )
     slope_pct = charts["trend"]["slope_pct"]
     if abs(slope_pct) >= 0.05:
@@ -238,14 +237,15 @@ def build_analysis(dataset_id, param, group, window, subgroup, session=None, inj
         alerts.append(
             {
                 "severity": "ok",
-                "title": "Within control limits",
-                "detail": "All monitored statistics are inside their control limits.",
+                "title": "No current alerts",
+                "detail": "Review the chart counts for earlier points outside limits.",
             }
         )
     alerts.sort(key=_severity_rank)
 
     param_meta = next(p for p in cfg["params"] if p["key"] == param)
     unit = param_meta["unit"]
+    health_score = round(health_score, 1)
     summary = {
         "rows": int(len(working)),
         "rows_available": int(meta["rows"] or 0),
@@ -255,8 +255,8 @@ def build_analysis(dataset_id, param, group, window, subgroup, session=None, inj
                   "latest": round(values[-1], 4)},
         "outcome": cfg["outcome"]["label"],
         "defects": defects,
-        "defect_rate": round(defect_rate, 4),
-        "control_share": round(1 - ooc_share, 4),
+        "defect_rate": defect_rate,
+        "control_share": 1 - ooc_share,
         "health": round(health_score, 1),
         "health_label": _health_label(health_score),
         "unit": unit,

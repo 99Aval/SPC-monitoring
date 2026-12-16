@@ -44,6 +44,14 @@ def _binary(series: pd.Series) -> pd.Series:
     )
 
 
+def risk_level(risk: float, baseline: float) -> str:
+    if risk >= 2 * baseline and risk > 0:
+        return "High"
+    if risk >= 1.25 * baseline and risk > 0:
+        return "Elevated"
+    return "Low"
+
+
 def predict_risk(df: pd.DataFrame, cfg: dict) -> dict:
     features = [f for f in cfg["features"] if f in df.columns]
     outcome = cfg["outcome"]["column"]
@@ -73,6 +81,9 @@ def predict_risk(df: pd.DataFrame, cfg: dict) -> dict:
     if y.iloc[:split].nunique() < 2 or y.iloc[split:].nunique() < 2:
         split = len(working) - max(15, int(len(working) * 0.1))
 
+    if y.iloc[:split].nunique() < 2:
+        return {"available": False, "outcome": label, "reason": "the training rows contain one outcome class"}
+
     X_train, X_test = X.iloc[:split], X.iloc[split:]
     y_train, y_test = y.iloc[:split], y.iloc[split:]
 
@@ -83,13 +94,10 @@ def predict_risk(df: pd.DataFrame, cfg: dict) -> dict:
     model.fit(X_train, y_train)
 
     metrics: dict = {"samples": int(len(working)), "train": int(len(X_train)), "test": int(len(X_test))}
-    if len(X_test) >= 5:
+    if len(X_test) >= 5 and y_test.nunique() == 2:
         predicted = model.predict(X_test)
         metrics["balanced_accuracy"] = round(float(balanced_accuracy_score(y_test, predicted)), 3)
-        if y_test.nunique() == 2:
-            metrics["roc_auc"] = round(float(roc_auc_score(y_test, model.predict_proba(X_test)[:, 1])), 3)
-        else:
-            metrics["roc_auc"] = None
+        metrics["roc_auc"] = round(float(roc_auc_score(y_test, model.predict_proba(X_test)[:, 1])), 3)
     else:
         metrics["balanced_accuracy"] = None
         metrics["roc_auc"] = None
@@ -97,13 +105,7 @@ def predict_risk(df: pd.DataFrame, cfg: dict) -> dict:
     recent = X.tail(min(30, len(X)))
     risk = float(model.predict_proba(recent)[:, 1].mean())
     base_rate = float(y.mean())
-    ratio = risk / base_rate if base_rate else 0.0
-    if ratio >= 2.0:
-        level = "High"
-    elif ratio >= 1.25:
-        level = "Elevated"
-    else:
-        level = "Low"
+    level = risk_level(risk, base_rate)
 
     skill = "weak"
     if metrics["roc_auc"] is not None:
@@ -140,7 +142,7 @@ def predict_risk(df: pd.DataFrame, cfg: dict) -> dict:
         recommendation += f" Check {hint}."
 
     note = (
-        "Prototype logistic regression trained on the first 75% of the current window. "
+        f"Logistic regression trained on the first {split} complete rows in time order. "
         "Advisory only — it is not validated on EMMVEE production data."
     )
     if skill == "weak":
@@ -149,9 +151,9 @@ def predict_risk(df: pd.DataFrame, cfg: dict) -> dict:
     return {
         "available": True,
         "outcome": label,
-        "risk": round(risk, 4),
+        "risk": risk,
         "risk_pct": round(risk * 100, 1),
-        "base_rate": round(base_rate, 4),
+        "base_rate": base_rate,
         "level": level,
         "skill": skill,
         "metrics": metrics,

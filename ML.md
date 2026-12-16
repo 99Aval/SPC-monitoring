@@ -207,6 +207,8 @@ Subgroup charts use completed groups. The p-chart can show a partial final bin. 
 
 ### The separate risk panel
 
+In live mode, the panel shows scenario risk for the next 30 records. Scheduled positive outcomes count as probability 1 and every other future reading uses the source positive rate. This percentage uses the simulator schedule. The sensor-only ML forecast and its warning run independently. The rest of this section describes stored mode.
+
 Logistic regression learns how multiple standardized process features relate to a positive label on the same row. It normally trains on the first 75% of complete rows in the current window and evaluates on the remaining 25%. The code tries a later split if one portion contains a single class. Insufficient data can leave the model unavailable.
 
 The panel averages predicted probabilities for up to the last 30 rows and compares that number with the window's observed positive rate. Below 1.25 times baseline is Low, from 1.25 to below 2 times is Elevated, and at least 2 times is High. For a 10% baseline, a 16% estimate is Elevated. The strongest standardized coefficients indicate associations. They cannot establish root causes.

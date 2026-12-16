@@ -50,15 +50,42 @@ function RiskScale({ risk, base }: { risk: number; base: number }) {
   );
 }
 
+function ScenarioOutcomes({ risk, horizon, forced }: { risk: number; horizon: number; forced: number }) {
+  const outcomes = [
+    { label: "Expected clear", share: 1 - risk, color: "bg-ok/80" },
+    { label: "Expected positive", share: risk, color: "bg-ooc/80" },
+  ];
+
+  return (
+    <section className="mt-6" aria-label="Expected live outcomes">
+      <h3 className="text-[13px] font-medium">Expected outcomes over {horizon} records</h3>
+      <dl className="mt-3 space-y-2.5">
+        {outcomes.map(({ label, share, color }) => (
+          <div key={label} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3 text-[13px]">
+            <dt className="text-ink-2">{label}</dt>
+            <dd className="contents">
+              <span className="relative h-2 rounded-full bg-surface-2" aria-hidden>
+                <span className={cx("absolute inset-y-0 left-0 rounded-full", color)} style={{ width: `${100 * share}%` }} />
+              </span>
+              <span className="w-14 text-right text-muted tabular-nums">{pct(share)}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-xs text-muted">Scripted positive outcomes {forced} of {horizon}</p>
+    </section>
+  );
+}
+
 export function RiskPanel({ p }: { p: Prediction }) {
   if (!p.available) {
     return (
-      <Panel className="p-5" aria-labelledby="risk-title">
+      <Panel className="self-start p-5" aria-labelledby="risk-title">
         <h2 id="risk-title" className="text-[15px] font-semibold">
           Predicted {p.outcome} risk
         </h2>
         <p className="mt-3 max-w-[60ch] text-sm text-ink-2">
-          The model could not be fitted on this window because the {p.reason}. Widen the window or choose all tools.
+          The model could not be fitted on this window ({p.reason}). Widen the window or choose all tools.
         </p>
       </Panel>
     );
@@ -67,17 +94,18 @@ export function RiskPanel({ p }: { p: Prediction }) {
   const level = p.level!;
   const drivers = p.drivers ?? [];
   const maxImpact = Math.max(...drivers.map((d) => d.impact), 0.0001);
-  const m = p.metrics!;
-  const ratio = (p.risk ?? 0) / (p.base_rate || 1);
+  const m = p.metrics;
+  const ratio = p.base_rate ? (p.risk ?? 0) / p.base_rate : null;
+  const scenario = p.mode === "scenario";
 
   return (
-    <Panel className="flex flex-col p-5" aria-labelledby="risk-title">
+    <Panel className="flex flex-col self-start p-5" aria-labelledby="risk-title">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 id="risk-title" className="text-[15px] font-semibold">
-            Predicted {p.outcome} risk
+            {scenario ? "Simulated" : "Predicted"} {p.outcome} risk
           </h2>
-          <p className="mt-0.5 text-xs text-muted">Latest 30 records</p>
+          <p className="mt-0.5 text-xs text-muted">{scenario ? `Next ${p.horizon} records` : "Latest 30 records"}</p>
         </div>
         <span className={cx("rounded-full border px-2.5 py-0.5 text-xs font-medium", LEVEL_TONE[level])}>{level}</span>
       </div>
@@ -86,11 +114,14 @@ export function RiskPanel({ p }: { p: Prediction }) {
         <span className={cx("text-[34px] font-semibold leading-none tracking-[-0.03em] tabular-nums", RISK_TEXT[level])}>
           {num(p.risk_pct, 1)}%
         </span>
-        <span className="text-xs text-muted tabular-nums">{num(ratio, 2)}× window baseline</span>
+        <span className="text-xs text-muted tabular-nums">{ratio === null ? "Zero baseline" : `${num(ratio, 2)}× ${scenario ? "source" : "window"} baseline`}</span>
       </div>
-      <RiskScale risk={p.risk ?? 0} base={p.base_rate ?? 0} />
+      {Boolean(p.base_rate) && <RiskScale risk={p.risk ?? 0} base={p.base_rate ?? 0} />}
+      {scenario && p.risk !== undefined && p.horizon !== undefined && p.forced_records !== undefined && (
+        <ScenarioOutcomes risk={p.risk} horizon={p.horizon} forced={p.forced_records} />
+      )}
 
-      <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-4">
+      {m && <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-4">
         {[
           { k: "ROC-AUC", v: m.roc_auc ?? "n/a" },
           { k: "Balanced acc.", v: m.balanced_accuracy !== null ? pct(m.balanced_accuracy) : "n/a" },
@@ -102,7 +133,7 @@ export function RiskPanel({ p }: { p: Prediction }) {
             <dd className="mt-0.5 text-[13px] font-medium tabular-nums">{String(f.v)}</dd>
           </div>
         ))}
-      </dl>
+      </dl>}
 
       {drivers.length > 0 && (
         <>
@@ -160,7 +191,7 @@ export function AlertsPanel({ alerts }: { alerts: Alert[] }) {
           <SeverityMark severity="ok" />
           <div>
             <p className="text-sm font-medium">No active signals</p>
-            <p className="text-xs text-muted">No current EWMA, CUSUM, p-chart or subgroup-mean alarm.</p>
+            <p className="text-xs text-muted">No active warning from the dashboard rules.</p>
           </div>
         </div>
       ) : (

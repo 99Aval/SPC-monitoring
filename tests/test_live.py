@@ -25,12 +25,14 @@ def test_live_snapshot_and_recovery(line):
     assert len(start["charts"]["trend"]["weights"]) == 4
     event = client.post(path, params={**args, "inject": True}).json()
     assert event["live"]["anomaly"] == cfg["default_param"]
+    assert event["prediction"]["risk_pct"] > start["prediction"]["risk_pct"]
     other = client.post(path, params={"session": str(uuid4())}).json()
     assert other["live"]["anomaly"] is None
     stream = simulation.session(token, line, None)
     stream.start -= 20
     active = client.post(path, params=args).json()
     assert active["live"]["sequence"] >= event["live"]["sequence"] + 40
+    assert active["prediction"]["risk_pct"] > event["prediction"]["risk_pct"]
     n = active["summary"]["rows"]
     charts = active["charts"]
     assert len(charts["individuals"]["points"]) == len(charts["trend"]["points"]) == n
@@ -42,7 +44,9 @@ def test_live_snapshot_and_recovery(line):
     assert charts["pchart"]["total_units"] == n
     assert stream.frame[stream.outcome].tail(10).all()
     stream.start -= 22
-    assert client.post(path, params=args).json()["live"]["anomaly"] is None
+    recovered = client.post(path, params=args).json()
+    assert recovered["live"]["anomaly"] is None
+    assert recovered["prediction"]["risk_pct"] == start["prediction"]["risk_pct"]
     assert datasets.get_frame(line).equals(original)
 
 
