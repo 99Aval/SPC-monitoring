@@ -1,74 +1,62 @@
 # SolarSPC-ML
 
-Prototype dashboard for **Statistical Process Control + machine learning** on solar PV
-manufacturing data. It reads the datasets in `Datasets/`, computes the SPC charts named in the
-project synopsis, forecasts short-term drift, and scores defect risk with a small explainable model.
+University demonstration of Statistical Process Control (SPC) and 20-record process forecasting. Read [ML.md](ML.md) for a presentation walkthrough, a worked early-warning example, model design and measured limitations.
 
-> Academic prototype. Not validated against EMMVEE production data.
+## Run the dashboard
 
-## Run
+Run these commands in the repository root with Docker Desktop running.
 
-```bash
-docker compose up --build
+```sh
+docker compose up -d --build --wait
+docker compose ps
 ```
 
-Open <http://localhost:8000>. The `Datasets/` folder is mounted read-only at `/data`, so the
-image stays small and data updates do not need a rebuild.
+Open [the dashboard](http://localhost:8000) or [the API reference](http://localhost:8000/docs). To stop the service, run `docker compose down`.
 
-Stop with `docker compose down`.
+The multi-stage build uses Bun and Next.js to export the dashboard and uv to install locked Python dependencies. The final image runs FastAPI as a non-root user. Compose mounts `Datasets/` read-only at `/data`. Restart the service after replacing source files so cached frames and models reload.
 
-The image builds the Next.js dashboard in a Node stage and FastAPI serves the static export.
+## Demo
 
-Frontend development: run the API on port 8000, then `npm run dev` in `frontend/`. API calls are
-proxied to `http://127.0.0.1:8000` (set `API_TARGET` to change it).
+1. Choose **Cell process line** or **Roll-to-roll printed PV**. Stored mode reads the historical CSV for that line.
+2. Select a parameter, tool where available, analysis window and subgroup size. All eight SPC charts and the forecast use the same snapshot.
+3. Switch to **Simulated live**. The backend generates two readings per second after a 600-record warm-up. The first request for a model can take a few seconds.
+4. Click **Simulate anomaly**. Watch **Forecast** and **Needs attention** as the parameter rises and recovers over 36 seconds. A warning depends on observed readings and can be missed. A forecast crossing describes possible process drift. Physical defects require separate inspection evidence.
 
-## Tests
+Cell records use the semiconductor quality-control CSV and its defect flag. Printed PV uses `dataset_1.csv` and the outlier label as a quality proxy. No factory sensors are connected. The separate logistic regression panel estimates recent label risk.
 
-```bash
-docker compose run --rm dashboard pytest -q
+## Local development
+
+Use Python 3.12, uv, Bun and Node.js 22. Run the API from the repository root.
+
+```sh
+uv run --locked uvicorn app.main:app --port 8000
 ```
 
-## What it does
+In another terminal run the frontend from `frontend/`.
 
-- **Datasets**: switch between the wafer process-line data and the roll-to-roll printed-PV data.
-- **Filters**: monitored parameter, tool/group, analysis window (last N rows), X̄-R subgroup size.
-- **SPC charts**: I-MR (individuals + moving range), X̄-R-S, EWMA, CUSUM, p-chart. All nine charts
-  appear in an **All charts** view by default, with focused tabs for mean/drift, variation/quality
-  and forecast.
-- **Prediction**: logistic regression on the latest window (risk compared with the baseline rate),
-  with ROC-AUC/balanced accuracy, model-skill badge, top risk drivers, a plain-language
-  recommendation, and a 20-record trend forecast.
-- **Alerts**: out-of-control EWMA/CUSUM, p-chart spikes, subgroup-mean excursions, high predicted risk,
-  and fitted trend direction.
-- **Health score**: combines defect rate and the share of in-control points across charts.
+```sh
+bun install --frozen-lockfile
+bun run dev
+```
+
+The dev proxy defaults to `http://127.0.0.1:8000`. Set `API_TARGET` to use another backend. To serve a static build locally, run `bun run build` in `frontend/` before starting FastAPI. The server uses `WEB_DIR` or the exported `frontend/out` directory and reads from `DATA_DIR` or the project datasets. Use one worker because simulated sessions live in memory.
+
+## Verification
+
+Run from the repository root. Test dependencies are installed locally by uv and excluded from the runtime image.
+
+```sh
+uv run --locked python -m pytest -q
+uv run --locked python -m benchmarks
+```
 
 ## API
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/health` | container/service health |
-| `GET /api/datasets` | dataset catalogue and metadata |
-| `GET /api/datasets/{id}/analyze?param=&group=&window=&subgroup=` | summary, all charts, prediction, alerts |
-| `GET /` | dashboard (dark/light theme, presentation mode, full-screen charts, PNG/CSV export) |
-| `GET /docs` | generated OpenAPI UI |
+| `GET /api/health` | Service health |
+| `GET /api/datasets` | Line metadata, available parameters, tool groups and source row counts |
+| `GET /api/datasets/{id}/analyze` | Stored analysis with optional param, group, window and subgroup filters |
+| `POST /api/datasets/{id}/live` | Same filters plus a session UUID and optional inject=true query parameter |
 
-## Layout
-
-```
-app/
-  main.py        FastAPI routes, health score, alerts
-  spc.py         X̄-R-S, I-MR, EWMA, CUSUM, p-chart, trend math
-  model.py       logistic-regression risk model + driver explanation
-  datasets.py    dataset registry and loaders
-frontend/        Next.js + Tailwind + ECharts dashboard (static export, served by FastAPI)
-tests/           SPC unit tests + API smoke tests
-Datasets/        input data (mounted, not baked into the image)
-Documents/       synopsis, reports, PRD.md
-```
-
-## Data notes
-
-- `cell-line` uses `semiconductor_quality_control.csv` (4,219 rows, `Defect` outcome, `Tool_Type` groups).
-- `roll-to-roll` uses the printed-PV digital-twin `dataset_1.csv` (11,800 rows, `outlier` outcome).
-- The EFORT robot XLSX has no header row and no stable schema, and the D1/D2 diffusion archives are
-  160 MB; both are excluded from the prototype. See `Documents/PRD.md` for the plan.
+Use `cell-line` or `roll-to-roll` as the line ID. Live responses include a sequence number and the parameter under simulation, if any. Returning to stored mode ends browser polling.
