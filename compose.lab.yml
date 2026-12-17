@@ -1,0 +1,14 @@
+name: solarspc-diagnostics
+services:
+  lab:
+    build: .
+    image: solarspc-diagnostics:0.1.0
+    container_name: solarspc-diagnostics
+    ports:
+      - "127.0.0.1:8010:8000"
+    volumes:
+      - ./Datasets:/data:ro
+      - diagnostics-state:/state
+    restart: unless-stopped
+volumes:
+  diagnostics-state:

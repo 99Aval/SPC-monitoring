@@ -25,3 +25,9 @@
 - app/forecast.py uses 32 observed values and predicts 20 horizons directly. Chronological training, blending and calibration use disjoint target ranges. Stored models use source history for the selected tool. Live models learn from independent synthetic runs with varied excursions. Never pass the injection state, future observations or outcome flags into the forecast.
 - Keep the historical fit, sensor-only forecast, stored logistic risk and live scenario risk distinct. Forecast warnings require four projections more than half a sigma past an Individuals limit with the latest observation still inside. Control limits are estimated from the window. The nominal 95% bands are empirical and coverage can vary.
 - Run uv run python -m pytest -q and uv run python -m benchmarks. The benchmark reserves the final fifth for non-overlapping historical forecasts. Simulated lead times count records before scripted outcomes. Report misses and nominal warnings separately. These are simulation metrics, never evidence of actual plant defect detection.
+
+
+## Presentation diagnostics lab
+
+- Keep the existing dashboard separate from the lab at /lab. The lab contains only synthetic experiments. Thermal fault labels stay unavailable until reveal. Inspection labels can be read only by the policy that selected the unit for a test.
+- Use docker compose -f compose.lab.yml up -d --build --wait for the lab on port 8010. The lab has its own image, network and state volume. Leave the original Compose service and its state alone.

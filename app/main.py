@@ -8,13 +8,15 @@ from uuid import UUID
 import os
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 import statistics
 from datetime import datetime, timezone
 import pandas as pd
 from . import datasets, events, forecast, model, simulation, spc, store
+
+from .lab.api import router as lab_router
 
 BASE_DIR = Path(__file__).resolve().parent
 # Next.js static export: copied to app/web in the image, or built locally into frontend/out.
@@ -414,6 +416,18 @@ def build_analysis(dataset_id, param, group, window, subgroup, session=None, inj
         "prediction": prediction,
         "alerts": alerts,
     }
+
+
+app.include_router(lab_router)
+
+
+@app.get("/lab", include_in_schema=False)
+@app.get("/lab/", include_in_schema=False)
+def lab_page():
+    export = WEB_DIR / "lab.html"
+    if not export.is_file():
+        raise HTTPException(503, "Build the frontend to open the diagnostics lab.")
+    return FileResponse(export)
 
 
 # Mounted last so /api and /docs routes take precedence.

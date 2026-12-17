@@ -296,6 +296,9 @@ export default function Dashboard() {
             Academic prototype by Team Nova, RVCE. Predictions are advisory and have not been validated against EMMVEE
             production data.
           </p>
+          <a href="/lab" className="text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink">
+            Diagnostics lab
+          </a>
           <a href="/docs" className="text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink">
             API reference
           </a>
